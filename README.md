@@ -175,6 +175,8 @@ Historical report memory, updating a case with new evidence, and training founda
 
 ## Navigate the product
 
+Use the **three-dot menu beside History** to switch between Workspace and Multiple runs. Research, Settings and History stay directly accessible in the header.
+
 - **Workspace:** submit a narrative or use a linked case; follow the main agent diagram and expand the explanation or numerical graph.
 - **Multiple runs / Run side by side:** review two or three job inputs. The matched-history preset keeps the first two observations and modes aligned and supplies history only to the second arm.
 - **Research:** move through Model & evidence, Specialist learning, Compare the same case, Add new evidence, and Evaluate & report.

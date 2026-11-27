@@ -27,7 +27,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const source=fs.readFileSync('web/app.js','utf8');
 const line=source.split('\n').find(line=>line.startsWith('$("#open-multiple-runs").addEventListener'));
 assert(line);let page=null;const button={addEventListener:(event,handler)=>{assert.equal(event,'click');button.click=handler;}};
-vm.runInNewContext(line,{$:selector=>{assert.equal(selector,'#open-multiple-runs');return button;},navigatePage:value=>{page=value;}});
+vm.runInNewContext(line,{$:selector=>{assert.equal(selector,'#open-multiple-runs');return button;},navigatePage:value=>{page=value;},closeViewMenu(){}});
 button.click();assert.equal(page,'batch');
 """
         result = subprocess.run([shutil.which("node"), "-e", script], cwd=root,
@@ -46,7 +46,7 @@ vm.createContext(context);vm.runInContext(source.slice(source.indexOf('function 
 context.setPage('workspace');assert.equal($('#open-workspace').attrs['aria-current'],'page');assert.equal($('#open-multiple-runs').attrs['aria-current'],'false');assert.equal($('#workspace-page').hidden,false);assert.equal($('#research-page').hidden,true);
 context.setPage('batch');assert.equal($('#open-workspace').attrs['aria-current'],'false');assert.equal($('#open-multiple-runs').attrs['aria-current'],'page');
 let target=null;const button={addEventListener(event,fn){assert.equal(event,'click');this.click=fn;}};const line=source.split('\n').find(line=>line.startsWith('$("#open-workspace").addEventListener'));
-vm.runInNewContext(line,{$:()=>button,navigatePage:page=>{target=page;}});button.click();assert.equal(target,'workspace');
+vm.runInNewContext(line,{$:()=>button,navigatePage:page=>{target=page;},closeViewMenu(){}});button.click();assert.equal(target,'workspace');
 const html=fs.readFileSync('web/index.html','utf8'),header=html.slice(html.indexOf('<header'),html.indexOf('</header>'));assert(header.includes('id="open-workspace"'));assert(header.includes('>Workspace</button>'));assert(!/id="open-workspace"[^>]*disabled/.test(header));
 """
         result = subprocess.run([shutil.which("node"), "-e", script], cwd=root,

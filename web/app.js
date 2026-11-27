@@ -821,7 +821,17 @@ function historyTimestamp(metadata) {
 function historyIsPartial(result,metadata={}) {return metadata.partial===true||["failed","rejected","incomplete","partial","aborted","error","cancelled"].includes(result?.status);}
 function savedRunCostLabel(summary) {return window.CostUI?.label(summary) || "Cost unavailable · recorded usage and pricing required";}
 function historyExecutionLabel(metadata) {return /revalidat|replay/i.test(metadata.execution_mode || "")?"Replay / revalidation":"Saved output";}
+const viewMenu = {open:false,index:0};
+function closeViewMenu(restoreFocus=false) {viewMenu.open=false;$("#view-switcher-menu").hidden=true;$("#view-switcher-trigger").setAttribute("aria-expanded","false");for(const id of ["open-workspace","open-multiple-runs"])$("#"+id).tabIndex=-1;if(restoreFocus)$("#view-switcher-trigger").focus();}
+function focusViewMenu(index) {const ids=["open-workspace","open-multiple-runs"];viewMenu.index=(index+ids.length)%ids.length;ids.forEach((id,i)=>$("#"+id).tabIndex=i===viewMenu.index?0:-1);$("#"+ids[viewMenu.index]).focus();}
+function openViewMenu(index=0) {viewMenu.open=true;$("#view-switcher-menu").hidden=false;$("#view-switcher-trigger").setAttribute("aria-expanded","true");focusViewMenu(index);}
+function toggleViewMenu() {if(viewMenu.open)closeViewMenu(true);else openViewMenu(state.page==="batch"?1:0);}
+function handleViewMenuKey(event) {if(["Enter"," ","ArrowDown","ArrowUp"].includes(event.key)&&event.currentTarget===$("#view-switcher-trigger")){event.preventDefault();openViewMenu(event.key==="ArrowUp"?1:state.page==="batch"?1:0);return;}if(!viewMenu.open)return;if(event.key==="Escape"){event.preventDefault();closeViewMenu(true);}else if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();focusViewMenu(viewMenu.index+(event.key==="ArrowDown"?1:-1));}else if(event.key==="Home"||event.key==="End"){event.preventDefault();focusViewMenu(event.key==="Home"?0:1);}}
+window.ViewMenuUI={close:closeViewMenu};
+
 function setPage(page) {
+  window.ViewMenuUI?.close(false);
+  const viewName={workspace:"Workspace",batch:"Multiple runs",research:"Research",settings:"Settings",history:"History"}[page]||page;$("#view-switcher-trigger").setAttribute("aria-label",`Switch workspace view; current view: ${viewName}`);
   window.HelpUI?.hide();
   const changed=state.page!==page;
   state.page=page;$("#open-workspace").setAttribute("aria-current",page==="workspace"?"page":"false");$("#open-multiple-runs").setAttribute("aria-current",page==="batch"?"page":"false");$("#workspace-page").hidden=page!=="workspace";$("#history-page").hidden=page!=="history";$("#research-page").hidden=page!=="research";$("#settings-page").hidden=page!=="settings";$("#batch-page").hidden=page!=="batch";$("#open-settings").setAttribute("aria-current",page==="settings"?"page":"false");$("#open-history").setAttribute("aria-current",page==="history"?"page":"false");$("#open-research").setAttribute("aria-current",page==="research"?"page":"false");
@@ -957,9 +967,13 @@ $("#refresh-run-history").addEventListener("click",refreshRunHistory);
 $("#run-history-filter").addEventListener("change",renderRunHistory);
 $("#open-history").addEventListener("click",()=>navigatePage("history"));
 $("#open-research").addEventListener("click",()=>navigatePage("research"));
-$("#open-batch").addEventListener("click",()=>navigatePage("batch"));
-$("#open-workspace").addEventListener("click",()=>navigatePage("workspace"));
-$("#open-multiple-runs").addEventListener("click",()=>navigatePage("batch"));
+$("#open-workspace").addEventListener("click",()=>{navigatePage("workspace");closeViewMenu(true);});
+$("#open-multiple-runs").addEventListener("click",()=>{navigatePage("batch");closeViewMenu(true);});
+$("#view-switcher-trigger").addEventListener("click",toggleViewMenu);
+$("#view-switcher-trigger").addEventListener("keydown",handleViewMenuKey);
+$("#view-switcher-menu").addEventListener("keydown",handleViewMenuKey);
+document.addEventListener("click",event=>{if(viewMenu.open&&!$("#view-switcher").contains(event.target))closeViewMenu(false);});
+document.addEventListener("focusin",event=>{if(viewMenu.open&&!$("#view-switcher").contains(event.target))closeViewMenu(false);});
 $("#batch-back").addEventListener("click",()=>navigatePage("workspace"));
 $("#open-settings").addEventListener("click",()=>navigatePage("settings"));
 $("#settings-back").addEventListener("click",()=>navigatePage("workspace"));
