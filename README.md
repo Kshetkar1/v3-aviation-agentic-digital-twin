@@ -30,12 +30,31 @@ A local research workbench for following an aviation narrative through specialis
 | Numerical demonstration | Explicit discrete Bayesian example and a physical electrical-bench inverse/forecast model | Reproducible calculations under invented assumptions. |
 | Historical learning demonstration | Seven complete synthetic reports, three held-out synthetic cases, two evidence stages, matched conditions | Source-backed knowledge updates and a measurable comparison inside the synthetic experiment. |
 | Real-data preparation | A frozen 1,137-event cohort: 796 learning events and 341 shared-test events; persistent report memory and review tasks | Data preparation, separation and provenance. The full held-out evaluation has not run. |
+| Reviewed real development case | Source-exact staged loader; reusable specialist notes from two separate earlier reports; deterministic rollout calculation with saved source/version receipts | One bounded real-data development path. It does not establish accident-cause probabilities, calibrated prognosis, decision utility or a completed paired study. |
 | Live history comparison | A completed with/without-history walkthrough on an already exposed observation, with predictions saved before reference review | Both workflows executed. Neither identified the reference cause; the observation and reference targeted different event aspects, so this pair is not scored as diagnostic accuracy or evidence of a learning benefit. |
 | Reporting | Saved-result P1–P4 and combined HTML/PDF drafts | Inspectable method/results drafts. Instructor acceptance and the detailed P4 rubric remain unresolved. |
 
 The completed live pair retained **unavailable numerical Bayesian results and prognosis** because no applicable reviewed numerical model was supplied. Fable's acceptance of an explanation does not change that limitation.
 
 The [architecture guide](docs/ARCHITECTURE.md) explains the contracts behind these distinctions. The [documentation index](docs/INDEX.md) identifies current guides and dated checkpoints.
+
+### Try the prepared real case
+
+In **Workspace → Load a reviewed real case**, choose the development case and
+evidence stage. Choose either no historical learning or the saved historical
+notes, then **Load observations**. This replaces the draft with exact admitted
+source text; it does not start a model call. **Physical model calculation**
+shows the source-backed conditional deceleration/stopping calculation locally.
+**Trace this narrative** starts the live agent pipeline using the selected
+history condition and saved provider connections. The numerical packet is
+saved alongside that run, independently of the agent's outcome.
+
+The built-in **Load staged invented demo** remains a synthetic demonstration.
+The real-case picker is separate so those inputs cannot be mistaken for real
+records. Source data and prepared learning versions remain private under
+ignored `runtime/`; a code checkout alone does not contain them. See the
+[sequential completion record](docs/REAL_DATA_COMPLETION_PLAN.md) for passed
+gates and the unfinished scientific work.
 
 ## Run locally
 
@@ -260,10 +279,13 @@ See the [implementation checkpoint](docs/RESEARCH_IMPLEMENTATION.md) for dated t
 | [Documentation index](docs/INDEX.md) | Reading paths and dated records |
 | [Architecture guide](docs/ARCHITECTURE.md) | Stage contracts, graphs, updates and failure behavior |
 | [Real-source preparation](docs/REAL_RESEARCH.md) | Event split, historical memory and review/evaluation gates |
+| [Sequential completion record](docs/REAL_DATA_COMPLETION_PLAN.md) | Real development pilot, verified gates and unresolved scientific dependencies |
 | [Research implementation](docs/RESEARCH_IMPLEMENTATION.md) | Implemented method and dated verification checkpoints |
 | [Pricing](docs/PRICING.md) | Rates, receipt arithmetic and limitations |
 | [Engine](v3/engine.py) / [final review](v3/final_review.py) | Live/scripted actor pipeline and bounded review |
 | [Bayesian engine](v3/bayes.py) / [physical model](v3/research_model.py) | Numerical calculations |
+| [Real stage loader](v3/real_pilot.py) / [rollout adapter](v3/pilot_rollout.py) | Source-exact real observations and bounded kinematic calculations |
+| [Historical learning](v3/real_learning.py) / [pilot context](v3/pilot_context.py) | Versioned source-backed specialist notes and verified reuse |
 | [Research store](v3/research.py) / [real-source store](v3/real_research.py) | Saved learning, paired evaluation and source preparation |
 | [Cases](v3/cases.py) / [batches](v3/batches.py) / [progress](v3/progress.py) | State, concurrency and stopping |
 | [Providers](v3/providers.py) / [settings](v3/settings.py) / [costs](v3/costs.py) | Connections, configuration and receipt estimates |

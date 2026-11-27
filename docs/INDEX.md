@@ -8,6 +8,7 @@ Start with the [project README](../README.md) for the current product, setup and
 2. [Research implementation](RESEARCH_IMPLEMENTATION.md): inspect the synthetic experiment and dated verification checkpoints.
 3. [Real-source preparation](REAL_RESEARCH.md): understand what is prepared for the real historical comparison and what remains unvalidated.
 4. [Pricing methods](PRICING.md): interpret saved usage, cache categories and incomplete estimates.
+5. [Sequential real-data completion](REAL_DATA_COMPLETION_PLAN.md): inspect the bounded pilot, passed gates, and work still needed before the full study.
 
 ## Find a task
 

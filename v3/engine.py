@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 import re
 import uuid
+from urllib.parse import urlsplit
 
 from .bayes import BayesianError, graph_projection, validate, infer
 from .providers import LiveProviders, ProviderError, credential_presence, model_configuration
@@ -95,6 +96,101 @@ def _strings(value, name, maximum=12):
 def _evidence(value, narrative):
     _strings(value, "Evidence quotations")
     _require(all(quote in narrative for quote in value), "Every current evidence quotation must occur exactly in the current narrative.")
+
+
+def _shared_reference_context(references):
+    """Validate common background sources without treating them as observations."""
+    _require(type(references) is list and len(references) <= 20,
+             "Shared references must be a bounded list.")
+    seen = set()
+    for reference in references:
+        _keys(reference, {"id", "title", "url", "text"}, "Shared reference")
+        identifier = _text(reference["id"], "Shared reference ID", 64)
+        _require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", identifier) is not None
+                 and identifier not in seen, "Shared reference IDs must be valid and unique.")
+        seen.add(identifier)
+        _text(reference["title"], "Shared reference title", 300)
+        url = _text(reference["url"], "Shared reference URL", 2048)
+        try:
+            parsed = urlsplit(url)
+            valid = parsed.scheme in {"http", "https"} and bool(parsed.netloc) and not parsed.username and not parsed.password
+        except ValueError:
+            valid = False
+        _require(valid, "Shared references require an HTTP or HTTPS source URL without credentials.")
+        _text(reference["text"], "Shared reference text", 50000)
+    _require(len(json.dumps(references, ensure_ascii=False).encode("utf-8")) <= 250000,
+             "Shared references exceed context capacity.")
+    return deepcopy(references)
+
+
+def _historical_learning_context(value, condition):
+    """Accept bounded role context from a source-verified historical version.
+
+    The server must obtain this from real_learning.load_version/arm_context;
+    this boundary validates shape, not the underlying source files again.
+    """
+    _require(condition == "with_history", "The without-history condition cannot receive learned historical context.")
+    _keys(value, {"condition", "knowledge_version", "role_states", "historical_notes", "source_report_ids",
+                  "foundation_weights_trained", "limitation"}, "Historical knowledge")
+    try:
+        size = len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8"))
+    except (TypeError, ValueError):
+        raise RunError("Historical knowledge must be finite JSON data.") from None
+    _require(size <= 1000000, "Historical knowledge exceeds context capacity.")
+    _require(value["condition"] == "with_history" and value["foundation_weights_trained"] is False,
+             "Historical context must describe saved notes, not trained foundation weights.")
+    version = value["knowledge_version"]
+    _require(type(version) is str and re.fullmatch(r"[a-f0-9]{64}", version) is not None,
+             "Historical knowledge needs a valid saved version identity.")
+    _text(value["limitation"], "Historical knowledge limitation", 2000)
+    states = value["role_states"]
+    _require(type(states) is dict and bool(states) and set(states) <= ROLE_IDS,
+             "Historical knowledge contains an unknown or missing specialist role.")
+    _strings(value["source_report_ids"], "Historical source IDs", 20)
+    _require(len(set(value["source_report_ids"])) == len(value["source_report_ids"])
+             and all(re.fullmatch(r"report-[a-f0-9]{24}", identifier) for identifier in value["source_report_ids"]),
+             "Historical sources need unique prepared-report identities.")
+    flat_notes, all_reports = [], set()
+    for role, state in states.items():
+        _keys(state, {"role", "status", "before", "after", "limitations"}, "Historical specialist state")
+        _require(state["role"] == role and type(state["status"]) is str
+                 and state["status"] in {"notes_added", "no_supported_notes", "not_routed", "unchanged_no_selected_reports"},
+                 "Historical specialist state identity or status is invalid.")
+        _keys(state["before"], {"note_count", "report_ids"}, "Earlier historical state")
+        _require(state["before"]["note_count"] == 0 and type(state["before"]["note_count"]) is int
+                 and state["before"]["report_ids"] == [], "Earlier historical state must describe the recorded empty baseline.")
+        after = state["after"]
+        _keys(after, {"note_count", "report_ids", "notes"}, "Updated historical state")
+        _strings(after["report_ids"], "Specialist historical source IDs", 20)
+        _require(set(after["report_ids"]) <= set(value["source_report_ids"])
+                 and len(after["report_ids"]) == len(set(after["report_ids"])),
+                 "A specialist historical source is outside this saved context.")
+        all_reports.update(after["report_ids"])
+        notes = after["notes"]
+        _require(type(notes) is list and len(notes) <= 24 and type(after["note_count"]) is int
+                 and after["note_count"] == len(notes), "Historical note counts do not match the saved notes.")
+        for note in notes:
+            _keys(note, {"text", "report_id", "quote", "quote_fields", "status"}, "Historical note")
+            _text(note["text"], "Historical lesson", 2000)
+            _text(note["quote"], "Historical quotation", 5000)
+            _require(note["report_id"] in after["report_ids"]
+                     and note["status"] == "model_interpretation_not_independently_verified",
+                     "Historical note source or interpretation label is invalid.")
+            _strings(note["quote_fields"], "Historical quotation fields", 3)
+            _require(bool(note["quote_fields"]) and set(note["quote_fields"]) <= {"narr_accp", "narr_accf", "narr_cause"},
+                     "Historical quotations require known source fields.")
+        _require((state["status"] == "notes_added") == bool(notes),
+                 "Historical state status does not match its supported notes.")
+        if state["status"] in {"not_routed", "unchanged_no_selected_reports"}:
+            _require(not notes and not after["report_ids"],
+                     "An unrouted historical specialist cannot contain notes or source reports.")
+        _strings(state["limitations"], "Historical state limitations", 20)
+        _require(all(len(item) <= 2000 for item in state["limitations"]), "Historical state limitations exceed capacity.")
+        flat_notes.extend(notes)
+    _require(type(value["historical_notes"]) is list and value["historical_notes"] == flat_notes
+             and set(value["source_report_ids"]) == all_reports,
+             "Historical context contains unscoped notes or sources.")
+    return deepcopy(value)
 
 
 def _decode_summary(data, expected_status):
@@ -238,7 +334,8 @@ def _validate_encoding(data, model, narrative):
     return deepcopy(data)
 
 
-def run(narrative, mode="demo", condition="without_history", historical_reports=None, admitted_model=None, *, providers=None, case_context=None):
+def run(narrative, mode="demo", condition="without_history", historical_reports=None, admitted_model=None, *,
+        providers=None, case_context=None, shared_references=None, historical_knowledge=None):
     """Execute the declared architecture and return its complete observable trace."""
     _text(narrative, "Narrative", 30000)
     _require(mode in {"demo", "live"}, "Mode must be demo or live.")
@@ -249,6 +346,9 @@ def run(narrative, mode="demo", condition="without_history", historical_reports=
              "The complete historical reports exceed capacity. They were not truncated.")
     _require(condition != "without_history" or not historical_reports,
              "The without-history condition cannot receive historical reports.")
+    references = _shared_reference_context(shared_references) if shared_references is not None else None
+    learned = _historical_learning_context(historical_knowledge, condition) if historical_knowledge is not None else None
+    _require(learned is None or mode == "live", "Saved historical knowledge is supported by live runs only.")
     if mode == "demo":
         fixture = demo()
         if case_context is None:
@@ -263,7 +363,8 @@ def run(narrative, mode="demo", condition="without_history", historical_reports=
         _require(historical_reports == expected,
                  "The with-history demo requires its exact complete invented historical report.")
     elif condition == "with_history":
-        _require(bool(historical_reports), "The with-history condition needs at least a complete supplied historical report.")
+        _require(bool(historical_reports) or learned is not None,
+                 "The with-history condition needs complete historical reports or saved specialist knowledge.")
     admission = None
     if admitted_model is not None:
         from .admission import admit
@@ -321,6 +422,22 @@ def run(narrative, mode="demo", condition="without_history", historical_reports=
         "output": {"baselines": deepcopy(baselines), "prior_receipt_id": prior_metadata["prior_receipt_id"],
                    "method": "Configured perspectives and explicit starting priors only; no model call, narrative, or history was supplied."}})
     _progress(result, "specialist_baselines", "Deterministic baseline initialization", "completed")
+    if references is not None:
+        result["shared_refs"] = deepcopy(references)
+    if learned is not None:
+        result["historical_learning"] = deepcopy(learned)
+        result["historical_learning"]["learning_effect"] = "notes_added" if learned["historical_notes"] else "no_supported_notes"
+        result["events"].append({"id": "event-" + str(len(result["events"]) + 1),
+                                 "stage": "historical_learning", "actor": "Saved specialist historical knowledge",
+                                 "status": "loaded",
+                                 "input": {"knowledge_version": learned["knowledge_version"],
+                                           "source_report_ids": deepcopy(learned["source_report_ids"]),
+                                           "historical_context_is_current_evidence": False},
+                                 "output": {"role_count": len(learned["role_states"]),
+                                            "note_count": len(learned["historical_notes"]),
+                                            "learning_effect": result["historical_learning"]["learning_effect"],
+                                            "foundation_weights_trained": False}})
+        _progress(result, "historical_learning", "Saved specialist historical knowledge", "loaded")
     if case_context is not None:
         result["case_memory"] = {key: deepcopy(case_context.get(key)) for key in
                                  ("case_id", "stage_id", "stage_index", "previous_stage_id", "model_sha256", "evidence_count", "admitted_evidence", "previous_decision")}
@@ -335,6 +452,9 @@ def run(narrative, mode="demo", condition="without_history", historical_reports=
                                             "loaded_before_coordinators": True}})
     context = {"current_narrative": narrative, "condition": condition,
                "complete_historical_reports": deepcopy(historical_reports)}
+    if references is not None:
+        context["shared_references"] = deepcopy(references)
+        context["shared_reference_policy"] = "Common background references, not observations of the current case."
     if case_context is not None:
         context["case_memory"] = {**deepcopy(result["case_memory"]), "previous_specialist_states": deepcopy(baseline_by_role)}
 
@@ -397,9 +517,18 @@ def run(narrative, mode="demo", condition="without_history", historical_reports=
         _progress(result, "coordinate", actor_names["astra"], "completed")
         for role in selected_roles:
             definition = next(r for r in ROLES if r["id"] == role)
+            specialist_context = deepcopy(context)
+            if learned is not None and role in learned["role_states"]:
+                specialist_context["historical_knowledge"] = {
+                    "knowledge_version": learned["knowledge_version"], "role": role,
+                    "state": deepcopy(learned["role_states"][role]),
+                    "limitation": learned["limitation"],
+                    "historical_context_is_current_evidence": False}
             assessment = call("astra", "specialist:" + role, definition["perspective"] +
-                              " Return exact current-narrative quotations as observations and clearly possible explanations as hypotheses.",
-                              context, {"observations": ["exact quotation from current narrative"], "hypotheses": ["possible explanation"]})
+                              " Return exact current-narrative quotations as observations and clearly possible explanations as hypotheses." +
+                              (" Any saved historical notes belong to this specialist's background knowledge; their quotes are not current observations or probability parameters."
+                               if learned is not None else ""),
+                              specialist_context, {"observations": ["exact quotation from current narrative"], "hypotheses": ["possible explanation"]})
             _keys(assessment, {"observations", "hypotheses"}, "Specialist assessment")
             _evidence(assessment["observations"], narrative)
             _strings(assessment["hypotheses"], "Specialist hypotheses", 8)
@@ -469,7 +598,9 @@ def run(narrative, mode="demo", condition="without_history", historical_reports=
             "Hypotheses may have an empty evidence list, but require an explanatory rationale. Every node must have a forward path to a reported observation root. "
             "Keep the graph acyclic. Propose explanations only: do not provide probabilities, CPTs, scores, verified statuses or a winning scenario. "
             "This graph is separate from numerical Bayesian inference and will not become evidence for Jev or the numerical model.",
-            {"current_narrative": narrative, "synthesis": result["synthesis"]},
+            {"current_narrative": narrative, "synthesis": result["synthesis"],
+             **({"shared_references": deepcopy(references),
+                 "shared_reference_policy": context["shared_reference_policy"]} if references is not None else {})},
             {"nodes": [{"id": "node_id", "label": "short label or exact observation quote",
                         "kind": "observation or hypothesis", "evidence": ["exact current quote, if available"],
                         "explanation": "why this is a possible explanation, not a confirmed fact"}],
@@ -609,6 +740,9 @@ def run(narrative, mode="demo", condition="without_history", historical_reports=
                             "candidate_handoff": deepcopy(result["candidate_handoff"]),
                             "statement_estimates": deepcopy(rankings), "bayesian_result": deepcopy(result["bayesian"]),
                             "outcomes_contract": summarize_outcomes({**result, "status": "completed"})}
+        if references is not None:
+            evidence_context["shared_references"] = deepcopy(references)
+            evidence_context["shared_reference_policy"] = context["shared_reference_policy"]
         decoded = call("astra", "decode",
                        WRITER_INSTRUCTION + " Consider every supplied ranked candidate, including low and zero estimates; do not apply a top-candidate cutoff.",
                        evidence_context, WRITER_SCHEMA)

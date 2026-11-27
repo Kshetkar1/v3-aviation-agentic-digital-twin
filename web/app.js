@@ -9,7 +9,7 @@
   function show(target,keep=false){if(!target?.dataset.help)return;if(active!==target){hide();active=target;originals.set(target,target.getAttribute("aria-describedby")||"");}pinned=keep;bubble.textContent=target.dataset.help;bubble.hidden=false;const previous=originals.get(target);target.setAttribute("aria-describedby",[previous,bubble.id].filter(Boolean).join(" "));position();}
   function targetFor(event){return event.target instanceof Element?event.target.closest("[data-help]"):null;}
   document.addEventListener("pointerover",event=>{const target=targetFor(event);if(target&&(!pinned||active===target))show(target,pinned);});
-  document.addEventListener("pointerout",event=>{const target=targetFor(event);if(target===active&&!pinned&&document.activeElement!==active&&!bubble.contains(event.relatedTarget)&&!active.contains(event.relatedTarget))hide();});
+  document.addEventListener("pointerout",event=>{const target=targetFor(event);if(active&&target===active&&!pinned&&document.activeElement!==active&&!bubble.contains(event.relatedTarget)&&!active.contains(event.relatedTarget))hide();});
   bubble.addEventListener("pointerleave",()=>{if(!pinned&&document.activeElement!==active)hide();});
   document.addEventListener("focusin",event=>{const target=targetFor(event);if(target)show(target);else if(active)hide();});
   document.addEventListener("focusout",event=>{if(targetFor(event)===active&&!pinned&&!active?.matches(":hover"))hide();});
@@ -693,6 +693,8 @@ function renderNetwork() {
 }
 function renderRun(run,options={}) {
   state.run=run;
+  if(run.physical_model_evidence)document.dispatchEvent(new CustomEvent("realpilot:saved-calculation",{detail:{packet:run.physical_model_evidence,run_id:run.run_id,status:run.status}}));
+  else document.dispatchEvent(new CustomEvent("realpilot:cleared"));
   $("#run-state").textContent=options.savedHistory?(run.status==="cancelled"?"Saved stopped run":options.partial?"Saved incomplete run":"Saved run · read-only"):run.mode==="live"?"Live run saved":run.mode==="demo"?"Invented demo complete":"Run saved";$("#run-state").className=`status-pill ${run.status==="cancelled"?"stopped":options.partial?"failed":"complete"}`;
   const selected=listValue(run.routing?.selected_roles).filter(id=>id!=="general");
   $("#metric-specialists").replaceChildren(document.createTextNode(String(selected.length)),el("small",""," / 9 + general"));
@@ -721,6 +723,7 @@ function renderRun(run,options={}) {
 }
 
 function clearRunDisplay() {
+  document.dispatchEvent(new CustomEvent("realpilot:cleared"));
   state.run=null;$("#run-state").textContent="Awaiting evidence";$("#run-state").className="status-pill";
   for(const id of ["metric-specialists","metric-candidates","metric-jev","metric-bn"])$("#"+id).textContent="—";
   $("#input-summary").textContent="No evidence stage selected";$("#flow-caption").textContent="Architecture preview";
@@ -917,7 +920,7 @@ function updateModeHelp() {
 }
 function updateHistoryVisibility() {
   const withHistory=$("input[name=condition]:checked").value==="with_history";
-  $("#history-fields").hidden=!withHistory;
+  $("#history-fields").hidden=!withHistory || Boolean(state.pilotInput?.knowledge_version && withHistory);
   if(withHistory && $("input[name=mode]:checked").value==="demo" && state.demo?.historical_report){
     $("#history-list").replaceChildren();addHistory(state.demo.historical_report);
   }
@@ -945,13 +948,13 @@ $("#run-form").addEventListener("submit",async event=>{
   const narrative=$("#narrative").value.trim();const mode=$("input[name=mode]:checked").value;const condition=$("input[name=condition]:checked").value;
   const historical_reports=condition==="with_history"?[...document.querySelectorAll(".history-input")].map(node=>node.value).filter(text=>text.trim()):[];
   if(!narrative){setNotice("#run-error","Enter a current-case narrative first.");return;}
-  if(condition==="with_history" && !historical_reports.length){setNotice("#run-error","Add at least one complete historical report for this condition.");return;}
+  if(condition==="with_history" && !historical_reports.length && !state.pilotInput?.knowledge_version){setNotice("#run-error","Add at least one complete historical report for this condition.");return;}
   if(mode==="live" && !state.config?.live_available){setNotice("#run-error","Live provider connections are unavailable. The invented demo remains available.");return;}
   let admittedModel;
   if(mode==="live" && $("#admitted-model").value.trim()){try{admittedModel=JSON.parse($("#admitted-model").value);}catch{setNotice("#run-error","The reviewed model package must be valid JSON.");return;}}
   setNotice("#run-error","");$("#partial-run").hidden=true;setBusy(true);
   const progress_id=startRunProgress();let runSucceeded=false;
-  try{const payload={mode,narrative,condition,historical_reports,progress_id};if(admittedModel!==undefined)payload.admitted_model=admittedModel;runProgress.lastAttempt={kind:"standalone",payload:{...payload}};const run=await api("/api/run",{method:"POST",body:JSON.stringify(payload)});runSucceeded=true;state.standaloneRun=run;renderRun(run);}
+  try{const payload={mode,narrative,condition,historical_reports,progress_id};if(state.pilotInput?.narrative===narrative && mode==="live"){payload.input_source={...state.pilotInput.input_source};if(condition==="with_history" && state.pilotInput.knowledge_version)payload.knowledge_version=state.pilotInput.knowledge_version;}if(admittedModel!==undefined)payload.admitted_model=admittedModel;runProgress.lastAttempt={kind:"standalone",payload:{...payload}};const run=await api("/api/run",{method:"POST",body:JSON.stringify(payload)});runSucceeded=true;state.standaloneRun=run;renderRun(run);}
   catch(error){showRunFailure(error);setNotice("#run-error",error.message);$("#run-state").textContent=runProgress.cancelled?"Stopped by user":"Latest attempt failed";$("#run-state").className=`status-pill ${runProgress.cancelled?"stopped":"failed"}`;
     if(error.partial){$("#partial-run").hidden=false;$("#partial-run-json").textContent=stringValue(error.partial);}
     setNotice("#run-notice",state.run?(runProgress.cancelled?"LATEST ATTEMPT STOPPED · The tree and comparison below show the previous saved run.":"LATEST ATTEMPT FAILED · The tree and comparison below still show the previous completed run. Inspect the incomplete trace beside the input for this attempt’s recorded events."):runProgress.cancelled?"ATTEMPT STOPPED · No completed model output is available.":"ATTEMPT FAILED · No completed model output is available. Inspect any returned incomplete trace beside the input.");
@@ -1031,6 +1034,36 @@ async function initialize() {
   }catch(error){$("#live-option").disabled=true;setNotice("#connection-error",`The local API is unavailable. Start the V3 server and reload this page. ${error.message}`);}
 }
 initialize();
+
+function clearPreparedInputSource() {
+  if(!state.pilotInput)return;
+  state.pilotInput=null;
+  updateHistoryVisibility();
+  document.dispatchEvent(new CustomEvent("realpilot:cleared"));
+}
+$("#narrative").addEventListener("input",clearPreparedInputSource);
+$("#workflow-mode").addEventListener("change",clearPreparedInputSource);
+document.querySelectorAll('input[name="mode"]').forEach(node=>node.addEventListener("change",clearPreparedInputSource));
+window.canLoadReviewedPilotInput=()=>state.ready&&!state.busy&&!state.caseBusy&&!state.historyBusy&&!runProgress.pending&&!runProgress.running;
+window.loadReviewedPilotInput=function(payload) {
+  if(!window.canLoadReviewedPilotInput())throw Error("Wait for the current work to finish before loading another case.");
+  if(!payload||typeof payload.narrative!=="string"||!payload.narrative.trim()||!payload.case_id||!payload.stage_id||!payload.provenance?.contract_sha256)throw Error("The reviewed case input is incomplete. Refresh the case list.");
+  captureDraft();
+  navigatePage("workspace");$("#workflow-mode").value="standalone";switchWorkflow();
+  $("input[name=mode][value=live]").checked=true;switchMode();
+  $(payload.knowledge_version?'input[name=condition][value=with_history]':'input[name=condition][value=without_history]').checked=true;
+  $("#narrative").value=payload.narrative;$("#admitted-model").value="";
+  $("#history-list").replaceChildren();addHistory("");
+  state.pilotInput={narrative:payload.narrative.trim(),knowledge_version:payload.knowledge_version||null,input_source:{case_id:payload.case_id,stage_id:payload.stage_id,contract_sha256:payload.provenance.contract_sha256}};
+  updateHistoryVisibility();
+  captureDraft();state.standaloneRun=null;pauseRunProgress();runProgress.last=null;runProgress.lastAttempt=null;
+  $("#run-progress-panel").hidden=true;$("#partial-run").hidden=true;setNotice("#run-error","");clearRunDisplay();
+  $("#input-summary").textContent=payload.narrative;
+  $("#run-state").textContent="Real observations loaded · not run";
+  setNotice("#run-notice","REAL DEVELOPMENT INPUT · No run has started. This retrospective source is ready for inspection; a causal Bayesian model has not been supplied.");
+  document.dispatchEvent(new CustomEvent("realpilot:loaded",{detail:payload}));
+  $("#narrative").focus();return true;
+};
 
 window.refreshProviderConfiguration = async function () {
   const config = await api("/api/config");

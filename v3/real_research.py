@@ -347,33 +347,107 @@ class RealResearchStore:
             raise RealResearchError("The saved review is invalid or no longer matches its source.")
         return review
 
-    def retrieve(self, observation_text, limit=3, max_characters=150000):
+    def retrieve(self, observation_text, limit=3, max_characters=150000, *,
+                 exclude_event_ids=None, before_event_date=None):
+        """Retrieve whole training reports after event/date isolation.
+
+        Event exclusion applies to every aircraft in that event and to the term
+        statistics used for ranking. A date cutoff uses the event date only;
+        it does not establish when a historical investigation was published.
+        """
         if type(limit) is not int or not 1 <= limit <= 20 or type(max_characters) is not int or max_characters <= 0:
             raise RealResearchError("Invalid retrieval bounds.")
+        if type(observation_text) is not str:
+            raise RealResearchError("The retrieval query must be observation text.")
+        if exclude_event_ids is None:
+            exclude_event_ids = []
+        if type(exclude_event_ids) not in (list, tuple) or any(
+                type(value) is not str or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}", value) is None
+                for value in exclude_event_ids):
+            raise RealResearchError("Invalid excluded event identifiers.")
+        excluded = sorted(set(exclude_event_ids))
+        excluded_set = set(excluded)
+
+        def valid_date(value):
+            if type(value) is not str or re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) is None:
+                return False
+            try:
+                datetime.strptime(value, "%Y-%m-%d")
+            except ValueError:
+                return False
+            return True
+
+        if before_event_date is not None and not valid_date(before_event_date):
+            raise RealResearchError("Invalid historical event-date cutoff.")
         knowledge = self._source("knowledge.json")
-        query = Counter(_tokens(observation_text)); total = len(knowledge["reports"])
-        ranked = []
+        eligible, document_frequency, loaded_sources = [], Counter(), {}
+        excluded_by_event, excluded_by_date = 0, 0
         for report in knowledge["reports"]:
-            score = sum(count * math.log1p(total / (1 + knowledge["document_frequency"].get(term, 0)))
+            event_id = report.get("source", {}).get("ev_id")
+            if type(event_id) is not str or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}", event_id) is None:
+                raise RealResearchError("A historical report has an invalid event identity.")
+            _valid_id(report.get("report_id"), "report")
+            if report.get("file") != "training/" + report["report_id"] + ".json":
+                raise RealResearchError("Historical retrieval is restricted to training reports.")
+            if event_id in excluded_set:
+                excluded_by_event += 1
+                continue
+            if before_event_date is not None:
+                # Older prepared indexes omit dates; verify the canonical
+                # training record rather than trusting an optional index value.
+                source_record = self._source(report["file"])
+                if source_record.get("source") != report["source"] or source_record.get("report_id") != report["report_id"]:
+                    raise RealResearchError("A historical report differs from its training index.")
+                event_date = source_record.get("event_date")
+                if not valid_date(event_date):
+                    raise RealResearchError("A historical report is missing a valid event date.")
+                if event_date >= before_event_date:
+                    excluded_by_date += 1
+                    continue
+                loaded_sources[report["report_id"]] = source_record
+            eligible.append(report)
+            document_frequency.update(term for term, count in report["token_counts"].items() if count > 0)
+        if not eligible:
+            raise RealResearchError("No historical report remains after event/date exclusions; no history was fabricated.")
+        query = Counter(_tokens(observation_text)); total = len(eligible)
+        ranked = []
+        for report in eligible:
+            score = sum(count * math.log1p(total / (1 + document_frequency.get(term, 0)))
                         * report["token_counts"].get(term, 0) / max(1, report["token_count"])
                         for term, count in query.items())
             if score > 0:
                 ranked.append((-score, report["report_id"], report))
         if not ranked:
             raise RealResearchError("No historical report matched the approved observation; no history was fabricated.")
-        reports, receipts, used = [], [], 0
+        reports, receipts, used, skipped_capacity = [], [], 0, 0
         for negative, report_id, index in sorted(ranked)[:limit]:
-            report = self._source(index["file"])
+            report = loaded_sources.get(report_id) or self._source(index["file"])
+            if report.get("source") != index["source"] or report.get("report_id") != report_id:
+                raise RealResearchError("A historical report differs from its training index.")
             text = "\n\n".join(field + ":\n" + report["narratives"][field] for field in FIELDS)
             if used + len(text) > max_characters:
+                skipped_capacity += 1
                 continue
             used += len(text); reports.append(text)
             receipts.append({"report_id": report_id, "source": report["source"], "score": -negative,
-                             "characters": len(text), "whole_report": True, "field_sha256": report["field_sha256"]})
+                             "event_date": report.get("event_date"), "characters": len(text),
+                             "whole_report": True, "field_sha256": report["field_sha256"]})
         if not reports:
             raise RealResearchError("Matching complete reports exceed capacity; no report was truncated.")
         return {"historical_reports": reports, "receipts": receipts, "knowledge_sha256": knowledge["knowledge_sha256"],
-                "selection_method": "deterministic term-weighted retrieval from the training partition only"}
+                "selection_method": "deterministic term-weighted retrieval from the training partition only",
+                "excluded_event_ids": excluded, "before_event_date": before_event_date,
+                "cohort_sha256": self.manifest["cohort_sha256"],
+                "chronology_basis": "Event dates only; report publication or observation availability dates are not established.",
+                "candidate_counts": {"indexed_reports": len(knowledge["reports"]), "eligible_reports": total,
+                                     "excluded_event_reports": excluded_by_event, "excluded_date_reports": excluded_by_date,
+                                     "matching_reports": len(ranked), "returned_reports": len(reports),
+                                     "capacity_skipped_reports": skipped_capacity},
+                "filtered_pool_sha256": digest({"reports": [r["report_id"] for r in eligible],
+                                                "document_frequency": dict(document_frequency),
+                                                "excluded_event_ids": excluded, "before_event_date": before_event_date,
+                                                "cohort_sha256": self.manifest["cohort_sha256"],
+                                                "knowledge_sha256": knowledge["knowledge_sha256"]})}
 
     def run_pair(self, task_id, runner, shared_references, *, history_limit=3, execution_settings=None):
         """Execute two arms using an explicitly injected, authorized runner.

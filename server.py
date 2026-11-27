@@ -24,6 +24,21 @@ RESEARCH_STORE = None
 BATCH_STORE = None
 
 
+def real_pilot_store():
+    from v3.real_pilot import RealPilotStore
+    return RealPilotStore()
+
+
+def pilot_learning_context():
+    from v3.pilot_context import PilotLearningContext
+    return PilotLearningContext()
+
+
+def pilot_rollout_store():
+    from v3.pilot_rollout import RolloutPilotStore
+    return RolloutPilotStore(pilot_store=real_pilot_store())
+
+
 def real_research_store(identifier):
     from v3.real_research import RealResearchStore
     if not canonical_id(identifier):
@@ -273,6 +288,30 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/real-research/packages":
             from v3.real_research import list_packages
             self.respond(200, {"packages": list_packages()})
+        elif path == "/api/real-pilot/cases":
+            try:
+                self.respond(200, {"cases": real_pilot_store().list_cases()})
+            except (ValueError, OSError):
+                self.respond(503, {"error": "The development case list could not be read or its sources verified."})
+        elif path.startswith("/api/real-pilot/cases/"):
+            parts = path.removeprefix("/api/real-pilot/cases/").split("/")
+            try:
+                store = real_pilot_store()
+                if len(parts) == 1:
+                    self.respond(200, store.get_case(parts[0]))
+                elif len(parts) == 3 and parts[1] == "stages":
+                    self.respond(200, store.stage_input(parts[0], parts[2]))
+                elif len(parts) == 4 and parts[1] == "stages" and parts[3] == "rollout":
+                    self.respond(200, pilot_rollout_store().calculate(parts[0], parts[2]))
+                elif len(parts) == 2 and parts[1] == "learning":
+                    self.respond(200, {"versions": pilot_learning_context().list_versions(parts[0])})
+                elif len(parts) == 3 and parts[1] == "learning":
+                    context = pilot_learning_context().load_context(parts[0], parts[2])
+                    self.respond(200, {"summary": context["summary"], "knowledge": context["knowledge"]})
+                else:
+                    self.respond(404, {"error": "Development case not found."})
+            except (ValueError, OSError):
+                self.respond(404, {"error": "The development case could not be read or its source verified."})
         elif path.startswith("/api/real-research/"):
             parts = path.removeprefix("/api/real-research/").split("/")
             try:
@@ -361,7 +400,7 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, FileNotFoundError):
                 self.respond(404, {"error": "Saved run not found."})
         else:
-            asset = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/research.js": ("research.js", "text/javascript"), "/settings.js": ("settings.js", "text/javascript"), "/batch.js": ("batch.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
+            asset = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/real-pilot.js": ("real-pilot.js", "text/javascript"), "/rollout-view.js": ("rollout-view.js", "text/javascript"), "/research.js": ("research.js", "text/javascript"), "/settings.js": ("settings.js", "text/javascript"), "/batch.js": ("batch.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
                      "/fonts/DMSans-Variable.ttf": ("fonts/DMSans-Variable.ttf", "font/ttf"),
                      "/fonts/OFL.txt": ("fonts/OFL.txt", "text/plain")}.get(path)
             if not asset:
@@ -546,7 +585,7 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     RUN_LOCK.release()
                 return
-            if set(body) - {"narrative", "mode", "condition", "historical_reports", "admitted_model"}:
+            if set(body) - {"narrative", "mode", "condition", "historical_reports", "admitted_model", "input_source", "knowledge_version"}:
                 raise ValueError("Unknown run options.")
             if not isinstance(body.get("narrative"), str):
                 raise ValueError("A narrative is required.")
@@ -559,6 +598,35 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Historical reports must be a list of complete report texts.")
             if body.get("condition", "without_history") == "without_history" and history:
                 raise ValueError("Without-history runs cannot contain historical reports.")
+            input_provenance = None
+            physical_model_evidence = None
+            knowledge_version = body.pop("knowledge_version", None)
+            if knowledge_version is not None and "input_source" not in body:
+                raise ValueError("Saved learning requires a source-verified development case.")
+            if "input_source" in body:
+                source = body.pop("input_source")
+                if type(source) is not dict or set(source) != {"case_id", "stage_id", "contract_sha256"}:
+                    raise ValueError("A prepared input requires its case, stage and source contract.")
+                packet = real_pilot_store().stage_input(source["case_id"], source["stage_id"])
+                if body.get("mode") != "live" or body["narrative"].strip() != packet["narrative"].strip():
+                    raise ValueError("The submitted observations differ from the prepared real source.")
+                if source["contract_sha256"] != packet["provenance"]["contract_sha256"]:
+                    raise ValueError("The prepared source contract has changed. Reload it before running.")
+                input_provenance = {key: packet[key] for key in ("case_id", "stage_id", "label", "source", "review", "provenance", "limitations")}
+                physical_model_evidence = pilot_rollout_store().calculate(packet["case_id"], packet["stage_id"])
+                if any(physical_model_evidence.get("provenance", {}).get(key) != packet["provenance"].get(key)
+                       for key in ("contract_sha256", "source_field_sha256")):
+                    raise ValueError("The calculation source changed after input verification. Reload the case before running.")
+                references = json.loads((ROOT / "config/real_shared_references.json").read_text())["references"]
+                body["shared_references"] = references
+                if body.get("condition", "without_history") == "with_history":
+                    if knowledge_version is None or history:
+                        raise ValueError("Choose a verified saved learning version; additional manual history is not allowed for this prepared case.")
+                    context = pilot_learning_context().load_context(packet["case_id"], knowledge_version)
+                    body["historical_knowledge"] = context["arm_context"]
+                    input_provenance["knowledge_version"] = context["version_id"]
+                elif knowledge_version is not None:
+                    raise ValueError("Without-history runs cannot receive a historical learning version.")
         except (ValueError, json.JSONDecodeError) as error:
             payload = {"error": str(error)}
             for name in ("case_id", "attempt_id", "calculation_id", "prediction_id", "batch_id", "partial"):
@@ -574,21 +642,34 @@ class Handler(BaseHTTPRequestHandler):
             from v3 import engine
             with execution_progress(progress_id):
                 result = engine.run(**body)
+            if input_provenance is not None:
+                result["input_provenance"] = input_provenance
+            if physical_model_evidence is not None:
+                result["physical_model_evidence"] = physical_model_evidence
             self.respond(200, save_run(result))
         except ValueError as error:
             payload = {"error": str(error)}
             partial = getattr(error, "partial", None)
             if isinstance(partial, dict):
+                if input_provenance is not None:
+                    partial["input_provenance"] = input_provenance
+                if physical_model_evidence is not None:
+                    partial["physical_model_evidence"] = physical_model_evidence
                 payload["partial"] = save_run(partial)
             self.respond(409 if isinstance(partial, dict) and partial.get("status") == "cancelled" else 400, payload)
         except Exception:
             message = "The run stopped because a stage failed. No substitute prediction was generated."
-            partial = save_run({"mode": body.get("mode", "demo"),
+            failed = {"mode": body.get("mode", "demo"),
                                 "condition": body.get("condition", "without_history"),
                                 "narrative": body["narrative"],
                                 "historical_reports": body.get("historical_reports", []),
                                 "status": "failed", "events": [], "error": message,
-                                "warnings": ["The failure occurred without a returned stage trace. No stage outputs were reconstructed."]})
+                                "warnings": ["The failure occurred without a returned stage trace. No stage outputs were reconstructed."]}
+            if input_provenance is not None:
+                failed["input_provenance"] = input_provenance
+            if physical_model_evidence is not None:
+                failed["physical_model_evidence"] = physical_model_evidence
+            partial = save_run(failed)
             self.respond(502, {"error": message, "partial": partial})
         finally:
             RUN_LOCK.release()

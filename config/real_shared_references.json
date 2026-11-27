@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "purpose": "Identical general engineering references for both real-pilot conditions; not aircraft-specific performance data or probability tables.",
+  "references": [
+    {
+      "id": "faa-ac91-79b-deceleration",
+      "title": "FAA AC 91-79B, sections 3.7, 3.8 and 4.2",
+      "url": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_91-79B_FAA.pdf",
+      "text": "FAA guidance describes landing deceleration as a combination of aerodynamic and mechanical braking contributions whose relative importance changes through the rollout. Autobrakes normally target a deceleration rate. Landing performance also depends on aircraft configuration, weight, wind, runway conditions and the deceleration devices used. A measured aggregate deceleration therefore does not uniquely identify a failed component. This paraphrase is general engineering context, not an operational performance calculation or a substitute for aircraft-specific approved data."
+    },
+    {
+      "id": "noaa-knot-definition",
+      "title": "NOAA: nautical mile and knot definitions",
+      "url": "https://oceanservice.noaa.gov/facts/nautical-mile-knot.html",
+      "text": "NOAA defines an international nautical mile as 1.852 kilometres and a knot as one nautical mile per hour. Consequently one knot equals 1852/3600 metres per second. These unit definitions do not supply aircraft performance or measurement-error parameters."
+    }
+  ]
+}
