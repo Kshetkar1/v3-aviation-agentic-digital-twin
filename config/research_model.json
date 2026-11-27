@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "model_id": "synthetic-dc-bench-v1",
+  "label": "Synthetic regulated supply, capacitor and voltage indicator",
+  "invented": true,
+  "scope": "educational_electrical_bench",
+  "prior": {"healthy": 0.3333333333333333, "supply_fault": 0.3333333333333333, "indication_fault": 0.3333333333333333},
+  "parameters": {
+    "source_voltage_volts": 14.0,
+    "load_resistance_ohms": 6.0,
+    "capacitance_farads": 60.0,
+    "prediction_stddev_volts": 0.3,
+    "horizon_seconds": 120.0,
+    "low_voltage_threshold_volts": 10.0
+  },
+  "hypotheses": {
+    "healthy": {"source_connected": true, "source_resistance_ohms": 0.1, "initial_bus_voltage_volts": 14.0, "gauge_bias_volts": 0.0},
+    "supply_fault": {"source_connected": false, "source_resistance_ohms": 0.1, "initial_bus_voltage_volts": 12.0, "gauge_bias_volts": 0.0},
+    "indication_fault": {"source_connected": true, "source_resistance_ohms": 0.1, "initial_bus_voltage_volts": 14.0, "gauge_bias_volts": -1.7704918032786878}
+  },
+  "provenance": {
+    "parameter_status": "invented",
+    "source": "Hand-authored educational bench assumptions; no NTSB report, aircraft manual, empirical calibration or observed aircraft measurement supplies these values.",
+    "equations": ["Connected-source loop: Vs = I * (Rsource + Rload); Vbus = I * Rload, giving Vbus = Vs * Rload / (Rsource + Rload).", "Disconnected-source charge balance: C * dV/dt = -V / Rload; V(0) = Vinitial, giving Vbus(t) = Vinitial * exp(-t / (Rload * C)).", "Gauge mean = Vbus(t) + gauge_bias.", "Observation likelihood: independent Normal(value; mean, observation_stddev^2) conditional on H.", "Prediction: P(Vfuture < threshold | observations) = sum_H P(H | observations) * NormalCDF(threshold; Vbus(t_latest + horizon), prediction_stddev^2)."],
+    "assumptions": ["This is a three-state electrical bench illustration, not an aircraft simulator or a validated aviation diagnosis model.", "Exactly one of the three declared hypotheses holds; unmodeled and coexisting faults are outside this model.", "A connected ideal source and resistive load settle immediately to their divider voltage and remain constant over the forecast horizon.", "Under the supply-fault hypothesis the source is disconnected at t=0 and an initially charged capacitor discharges through the fixed load.", "Measurement errors are independent conditional on the hypothesis; their standard deviations are supplied explicitly for each observation.", "Prediction uncertainty is a separate assumed Gaussian voltage spread, independent of the observation errors given H.", "Continuous Gaussian distributions have unbounded support; this approximation is only illustrative near the stated positive voltages.", "The forecast assumes unchanged load, unchanged fault and no intervention; the horizon begins at the latest admitted observation time."]
+  },
+  "review": {"status": "synthetic_checked", "reviewer": "V3 numerical verification tests", "evidence_kind": "synthetic", "notes": "Schema and hand-calculation checks only. Not empirical calibration or external expert approval."},
+  "decision": {
+    "units": "invented research loss units",
+    "source": "Illustrative evidence-review costs, not aircraft operating instructions. Losses do not model inspection effectiveness or operational safety.",
+    "actions": [
+      {"id": "review_supply", "label": "Review supply evidence", "losses": {"healthy": 3.0, "supply_fault": 0.2, "indication_fault": 3.0}},
+      {"id": "review_indication", "label": "Review indication evidence", "losses": {"healthy": 3.0, "supply_fault": 3.0, "indication_fault": 0.2}},
+      {"id": "collect_evidence", "label": "Collect additional evidence", "losses": {"healthy": 0.2, "supply_fault": 1.4, "indication_fault": 1.4}}
+    ]
+  }
+}

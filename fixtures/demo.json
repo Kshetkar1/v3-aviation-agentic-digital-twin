@@ -1,0 +1,8 @@
+{
+  "narrative": "In an invented aircraft simulator, the charging-system warning illuminates and the bus-voltage indication falls below its normal range. No independent voltage measurement or component inspection is available.",
+  "condition": "without_history",
+  "historical_reports": [],
+  "invented": true,
+  "description": "One fixed, entirely invented electrical scenario. All agent replies and Jev scores are scripted. The Bayesian arithmetic uses explicitly invented tables.",
+  "historical_report": "Entirely invented historical simulator report. During a bench simulation the charging warning illuminated with a low displayed bus voltage. A later bench test identified a failed supply module. Replacing the module restored normal voltage. This fictional report is supplied whole, including observations, cause and outcome; it does not describe a real aircraft."
+}

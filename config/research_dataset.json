@@ -1,0 +1,274 @@
+{
+  "schema_version": 1,
+  "dataset_id": "invented-electrical-research-v1",
+  "synthetic": true,
+  "description": "Ten hand-authored educational bench cases: seven complete historical learning reports and three separate held-out query cases. The declared 70/30 split demonstrates mechanics, not randomized sampling or aviation representativeness.",
+  "shared_references": [
+    {
+      "reference_id": "bench-divider-v1",
+      "title": "Series resistance and the regulated-source divider",
+      "source": "Author-written derivation from OpenStax University Physics Volume 2, section 10.2. Component values remain invented.",
+      "text": "For a connected ideal regulated source, the same current flows through series source and load resistance: I=Vs/(Rs+Rl), and Vbus=I*Rl=Vs*Rl/(Rs+Rl). The publication supports this ideal circuit relation, not the assumed component values or aircraft applicability. Both experimental conditions receive this same note.",
+      "url": "https://openstax.org/books/university-physics-volume-2/pages/10-2-resistors-in-series-and-parallel"
+    },
+    {
+      "reference_id": "bench-rc-v1",
+      "title": "RC discharge and synthetic observation assumptions",
+      "source": "Author-written model note using OpenStax University Physics Volume 2, section 10.5. Noise, prevalence and model applicability remain explicit assumptions.",
+      "text": "After source disconnection, an initially charged capacitor discharges through a fixed resistor: V(t)=V0*exp(-t/(R*C)); RC has units of seconds. A voltage indication in this experiment equals the true voltage plus the declared sensor bias and a Gaussian measurement error. Independent reference and indicator errors are assumed conditionally independent given the synthetic state; repeated statements are not new measurements. The publication supports the RC relation; it does not validate the invented fault frequencies, Gaussian noise, sensor bias, component values or aircraft use. Both conditions receive this same note.",
+      "url": "https://openstax.org/books/university-physics-volume-2/pages/10-5-rc-circuits"
+    }
+  ],
+  "training_reports": [
+    {
+      "report_id": "D01",
+      "complete": true,
+      "synthetic": true,
+      "text": "COMPLETE INVENTED BENCH REPORT D01. This is a generated educational example, not an aircraft incident or an NTSB record. The bench used the shared source, resistor, capacitor, and sensor definitions in the experiment model. The simulated regulator branch was unavailable. A capacitor supplied the resistive load and its true bus voltage decayed according to the declared RC equation. The indicator tracked the actual voltage with the declared measurement error. The independently assigned synthetic bench condition was supply_fault. This label is an explicit fixture annotation established before selecting the new query cases, not an agent's guess. All report information available for this invented event is included here. The report does not establish aviation failure rates, operational safety, or cross-aircraft applicability. Its role is to demonstrate traceable historical learning with a known synthetic label.",
+      "state": "supply_fault",
+      "support_quote": "The independently assigned synthetic bench condition was supply_fault.",
+      "recipients": [
+        "electrical",
+        "maintenance",
+        "general"
+      ],
+      "source": "Hand-authored complete synthetic bench report; no external accident data"
+    },
+    {
+      "report_id": "D02",
+      "complete": true,
+      "synthetic": true,
+      "text": "COMPLETE INVENTED BENCH REPORT D02. This is a generated educational example, not an aircraft incident or an NTSB record. The bench used the shared source, resistor, capacitor, and sensor definitions in the experiment model. The simulated regulator branch was unavailable. A capacitor supplied the resistive load and its true bus voltage decayed according to the declared RC equation. The indicator tracked the actual voltage with the declared measurement error. The independently assigned synthetic bench condition was supply_fault. This label is an explicit fixture annotation established before selecting the new query cases, not an agent's guess. All report information available for this invented event is included here. The report does not establish aviation failure rates, operational safety, or cross-aircraft applicability. Its role is to demonstrate traceable historical learning with a known synthetic label.",
+      "state": "supply_fault",
+      "support_quote": "The independently assigned synthetic bench condition was supply_fault.",
+      "recipients": [
+        "electrical",
+        "maintenance",
+        "general"
+      ],
+      "source": "Hand-authored complete synthetic bench report; no external accident data"
+    },
+    {
+      "report_id": "D03",
+      "complete": true,
+      "synthetic": true,
+      "text": "COMPLETE INVENTED BENCH REPORT D03. This is a generated educational example, not an aircraft incident or an NTSB record. The bench used the shared source, resistor, capacitor, and sensor definitions in the experiment model. The simulated regulator branch was unavailable. A capacitor supplied the resistive load and its true bus voltage decayed according to the declared RC equation. The indicator tracked the actual voltage with the declared measurement error. The independently assigned synthetic bench condition was supply_fault. This label is an explicit fixture annotation established before selecting the new query cases, not an agent's guess. All report information available for this invented event is included here. The report does not establish aviation failure rates, operational safety, or cross-aircraft applicability. Its role is to demonstrate traceable historical learning with a known synthetic label.",
+      "state": "supply_fault",
+      "support_quote": "The independently assigned synthetic bench condition was supply_fault.",
+      "recipients": [
+        "electrical",
+        "maintenance",
+        "general"
+      ],
+      "source": "Hand-authored complete synthetic bench report; no external accident data"
+    },
+    {
+      "report_id": "D04",
+      "complete": true,
+      "synthetic": true,
+      "text": "COMPLETE INVENTED BENCH REPORT D04. This is a generated educational example, not an aircraft incident or an NTSB record. The bench used the shared source, resistor, capacitor, and sensor definitions in the experiment model. The simulated regulator branch was unavailable. A capacitor supplied the resistive load and its true bus voltage decayed according to the declared RC equation. The indicator tracked the actual voltage with the declared measurement error. The independently assigned synthetic bench condition was supply_fault. This label is an explicit fixture annotation established before selecting the new query cases, not an agent's guess. All report information available for this invented event is included here. The report does not establish aviation failure rates, operational safety, or cross-aircraft applicability. Its role is to demonstrate traceable historical learning with a known synthetic label.",
+      "state": "supply_fault",
+      "support_quote": "The independently assigned synthetic bench condition was supply_fault.",
+      "recipients": [
+        "electrical",
+        "maintenance",
+        "general"
+      ],
+      "source": "Hand-authored complete synthetic bench report; no external accident data"
+    },
+    {
+      "report_id": "D05",
+      "complete": true,
+      "synthetic": true,
+      "text": "COMPLETE INVENTED BENCH REPORT D05. This is a generated educational example, not an aircraft incident or an NTSB record. The bench used the shared source, resistor, capacitor, and sensor definitions in the experiment model. The simulated regulator branch was unavailable. A capacitor supplied the resistive load and its true bus voltage decayed according to the declared RC equation. The indicator tracked the actual voltage with the declared measurement error. The independently assigned synthetic bench condition was supply_fault. This label is an explicit fixture annotation established before selecting the new query cases, not an agent's guess. All report information available for this invented event is included here. The report does not establish aviation failure rates, operational safety, or cross-aircraft applicability. Its role is to demonstrate traceable historical learning with a known synthetic label.",
+      "state": "supply_fault",
+      "support_quote": "The independently assigned synthetic bench condition was supply_fault.",
+      "recipients": [
+        "electrical",
+        "maintenance",
+        "general"
+      ],
+      "source": "Hand-authored complete synthetic bench report; no external accident data"
+    },
+    {
+      "report_id": "D06",
+      "complete": true,
+      "synthetic": true,
+      "text": "COMPLETE INVENTED BENCH REPORT D06. This is a generated educational example, not an aircraft incident or an NTSB record. The bench used the shared source, resistor, capacitor, and sensor definitions in the experiment model. The simulated source remained regulated. The resistive divider determined the true bus voltage. Indicator and independent reference values varied only within the declared synthetic measurement-error model. The independently assigned synthetic bench condition was healthy. This label is an explicit fixture annotation established before selecting the new query cases, not an agent's guess. All report information available for this invented event is included here. The report does not establish aviation failure rates, operational safety, or cross-aircraft applicability. Its role is to demonstrate traceable historical learning with a known synthetic label.",
+      "state": "healthy",
+      "support_quote": "The independently assigned synthetic bench condition was healthy.",
+      "recipients": [
+        "electrical",
+        "avionics",
+        "maintenance",
+        "general"
+      ],
+      "source": "Hand-authored complete synthetic bench report; no external accident data"
+    },
+    {
+      "report_id": "D07",
+      "complete": true,
+      "synthetic": true,
+      "text": "COMPLETE INVENTED BENCH REPORT D07. This is a generated educational example, not an aircraft incident or an NTSB record. The bench used the shared source, resistor, capacitor, and sensor definitions in the experiment model. The simulated source remained regulated, but the indicator carried the fixed negative bias specified by the model. An independent reference channel measured the true regulated-divider voltage rather than the biased indication. The independently assigned synthetic bench condition was indication_fault. This label is an explicit fixture annotation established before selecting the new query cases, not an agent's guess. All report information available for this invented event is included here. The report does not establish aviation failure rates, operational safety, or cross-aircraft applicability. Its role is to demonstrate traceable historical learning with a known synthetic label.",
+      "state": "indication_fault",
+      "support_quote": "The independently assigned synthetic bench condition was indication_fault.",
+      "recipients": [
+        "avionics",
+        "electrical",
+        "maintenance",
+        "general"
+      ],
+      "source": "Hand-authored complete synthetic bench report; no external accident data"
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "E01",
+      "label": "Synthetic held-out bench case 1",
+      "stages": [
+        {
+          "label": "Initial indicated voltage",
+          "evidence": [
+            {
+              "id": "E01-indicated",
+              "kind": "indicated_voltage",
+              "value": 12.0,
+              "unit": "V",
+              "source": "Invented bench fixture observation",
+              "uncertainty": {
+                "distribution": "normal",
+                "stddev": 0.3,
+                "source": "Declared synthetic measurement standard deviation; not an empirical aircraft estimate"
+              },
+              "time_seconds": 0
+            }
+          ]
+        },
+        {
+          "label": "Independent reference released",
+          "evidence": [
+            {
+              "id": "E01-reference",
+              "kind": "reference_voltage",
+              "value": 13.77,
+              "unit": "V",
+              "source": "Invented bench fixture observation",
+              "uncertainty": {
+                "distribution": "normal",
+                "stddev": 0.3,
+                "source": "Declared synthetic measurement standard deviation; not an empirical aircraft estimate"
+              },
+              "time_seconds": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "E02",
+      "label": "Synthetic held-out bench case 2",
+      "stages": [
+        {
+          "label": "Initial indicated voltage",
+          "evidence": [
+            {
+              "id": "E02-indicated",
+              "kind": "indicated_voltage",
+              "value": 12.0,
+              "unit": "V",
+              "source": "Invented bench fixture observation",
+              "uncertainty": {
+                "distribution": "normal",
+                "stddev": 0.3,
+                "source": "Declared synthetic measurement standard deviation; not an empirical aircraft estimate"
+              },
+              "time_seconds": 0
+            }
+          ]
+        },
+        {
+          "label": "Independent reference released",
+          "evidence": [
+            {
+              "id": "E02-reference",
+              "kind": "reference_voltage",
+              "value": 12.0,
+              "unit": "V",
+              "source": "Invented bench fixture observation",
+              "uncertainty": {
+                "distribution": "normal",
+                "stddev": 0.3,
+                "source": "Declared synthetic measurement standard deviation; not an empirical aircraft estimate"
+              },
+              "time_seconds": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "E03",
+      "label": "Synthetic held-out bench case 3",
+      "stages": [
+        {
+          "label": "Initial indicated voltage",
+          "evidence": [
+            {
+              "id": "E03-indicated",
+              "kind": "indicated_voltage",
+              "value": 13.7,
+              "unit": "V",
+              "source": "Invented bench fixture observation",
+              "uncertainty": {
+                "distribution": "normal",
+                "stddev": 0.5,
+                "source": "Declared synthetic measurement standard deviation; not an empirical aircraft estimate"
+              },
+              "time_seconds": 0
+            }
+          ]
+        },
+        {
+          "label": "Independent reference released",
+          "evidence": [
+            {
+              "id": "E03-reference",
+              "kind": "reference_voltage",
+              "value": 13.8,
+              "unit": "V",
+              "source": "Invented bench fixture observation",
+              "uncertainty": {
+                "distribution": "normal",
+                "stddev": 0.2,
+                "source": "Declared synthetic measurement standard deviation; not an empirical aircraft estimate"
+              },
+              "time_seconds": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "evaluation_references": {
+    "E01": {
+      "true_state": "indication_fault",
+      "future_low_voltage": false
+    },
+    "E02": {
+      "true_state": "supply_fault",
+      "future_low_voltage": true
+    },
+    "E03": {
+      "true_state": "healthy",
+      "future_low_voltage": false
+    }
+  },
+  "reference_source": "Synthetic assigned conditions and implied threshold events from the same declared model. This is an internal-consistency evaluation, not independent physical validation.",
+  "limitations": [
+    "All reports, measurements, state labels and component values are invented.",
+    "The split is hand-declared rather than a randomized representative aviation study.",
+    "Reference outcomes follow the generator assumptions; they cannot validate those assumptions.",
+    "Observation time_seconds is the physical model time; evidence-stage order is controlled release order, not proven real-world availability.",
+    "Seven training examples and three query cases cannot establish generalization or a reliable calibration curve."
+  ]
+}

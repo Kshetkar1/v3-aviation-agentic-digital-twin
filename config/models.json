@@ -1,0 +1,19 @@
+{
+  "models": {
+    "astra": {"provider": "openai", "model_id": "gpt-6.2-astra", "environment_override": "V3_ASTRA_MODEL"},
+    "fable": {"provider": "anthropic", "model_id": "claude-fable-5-2", "environment_override": "V3_FABLE_MODEL"},
+    "jev": {"provider": "jev", "model_id": "jev-1.14.0"}
+  },
+  "coordinators": ["fable", "astra"],
+  "specialist_model": "astra",
+  "general_model": "astra",
+  "synthesis_model": "astra",
+  "encoder_model": "astra",
+  "decoder_model": "astra",
+  "routing_policy": "Union of both coordinators' selections, plus the general agent on every run.",
+  "selection_policy": "Forward every synthesized candidate in descending Jev score order, breaking exact ties by candidate ID. Ranking and forwarding do not confirm a statement.",
+  "candidate_forwarding": "all_ranked_candidates",
+  "maximum_selected": 10,
+  "maximum_selected_note": "Legacy-process compatibility only, matching the synthesis capacity. New runs forward all ranked candidates without using this field as a cutoff.",
+  "keychain_service": "org.aviation-agentic-digital-twin.control-plane.v1"
+}

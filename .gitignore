@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+!.env.example
+runtime/
+.DS_Store
+outputs/
+docs/VERIFICATION_AUDIT_2026-11-26.md

@@ -1,0 +1,12 @@
+{
+  "model_id": "invented-research-review-loss-v1",
+  "invented": true,
+  "units": "invented research loss units",
+  "source": "Explicitly invented comparison matrix for this software demonstration; not an aviation operational decision model.",
+  "states": ["electrical_fault", "indication_fault", "other"],
+  "actions": [
+    {"id": "review_supply_evidence", "label": "review supply evidence", "losses": {"electrical_fault": 0, "indication_fault": 3, "other": 3}},
+    {"id": "review_indication_evidence", "label": "review indication evidence", "losses": {"electrical_fault": 3, "indication_fault": 0, "other": 3}},
+    {"id": "collect_additional_evidence", "label": "collect additional evidence", "losses": {"electrical_fault": 1.2, "indication_fault": 1.2, "other": 0.2}}
+  ]
+}

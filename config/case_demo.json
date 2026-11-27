@@ -1,0 +1,15 @@
+{
+  "label": "Invented charging-system evidence update",
+  "mode": "demo",
+  "condition": "without_history",
+  "stages": [
+    {
+      "label": "Charging warning is reported",
+      "evidence": [{"id": "warning-observation", "text": "In an invented aircraft simulator, the charging-system warning illuminates. No independent voltage measurement or component inspection is available.", "source": "Invented simulator observation, first stage", "uncertainty": "A reported warning; no physical component failure is established."}]
+    },
+    {
+      "label": "Low voltage indication is added",
+      "evidence": [{"id": "voltage-observation", "text": "The bus-voltage indication falls below its normal range.", "source": "Invented simulator observation, second stage", "uncertainty": "An indicated value, not an independent voltage measurement."}]
+    }
+  ]
+}

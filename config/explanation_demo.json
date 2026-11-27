@@ -1,0 +1,31 @@
+{
+  "nodes": [
+    {"id":"reported_warning","label":"charging-system warning illuminates","kind":"observation","evidence":["charging-system warning illuminates"],"explanation":"The warning illumination is reported in the current narrative."},
+    {"id":"reported_low_indication","label":"bus-voltage indication falls below its normal range","kind":"observation","evidence":["bus-voltage indication falls below its normal range"],"explanation":"The low indicated voltage is reported; it is not an independent voltage measurement."},
+    {"id":"actual_bus_voltage_low","label":"Actual bus voltage could be low","kind":"hypothesis","evidence":[],"explanation":"A real reduction in supply voltage could account for a low displayed value and a charging warning, but no independent measurement establishes it."},
+    {"id":"incorrect_warning_signal","label":"Warning signal could be incorrect","kind":"hypothesis","evidence":[],"explanation":"The reported charging warning could arise from an incorrect sensing or warning signal; this remains an alternative to an actual supply problem."},
+    {"id":"charging_output_reduced","label":"Charging output could be reduced","kind":"hypothesis","evidence":[],"explanation":"Reduced electrical generation or regulation could contribute to low bus voltage; output has not been measured in this narrative."},
+    {"id":"power_delivery_reduced","label":"Power delivery could be reduced","kind":"hypothesis","evidence":[],"explanation":"An interruption or resistance in the delivery path could contribute to low bus voltage even when generation is available."},
+    {"id":"generator_fault","label":"Alternator or generator fault","kind":"hypothesis","evidence":[],"explanation":"A generation fault is an illustrative possible cause of reduced charging output, not a reported inspection finding."},
+    {"id":"regulator_fault","label":"Regulator fault","kind":"hypothesis","evidence":[],"explanation":"A regulator problem is an illustrative possible cause of reduced charging output; no component fault is established."},
+    {"id":"wiring_fault","label":"Connection or wiring fault","kind":"hypothesis","evidence":[],"explanation":"A connection or wiring problem could reduce delivered power. The narrative provides no inspection confirming this branch."},
+    {"id":"circuit_interruption","label":"Circuit interruption","kind":"hypothesis","evidence":[],"explanation":"An interrupted delivery circuit could reduce power reaching the bus. This is a proposed mechanism only."},
+    {"id":"sensing_circuit_fault","label":"Sensing circuit fault","kind":"hypothesis","evidence":[],"explanation":"A sensing-circuit issue could create an incorrect warning signal or a low displayed voltage without independently establishing low physical voltage."},
+    {"id":"warning_system_fault","label":"Warning-system fault","kind":"hypothesis","evidence":[],"explanation":"A warning-system issue could produce an incorrect warning signal. No warning-system test is available in the narrative."}
+  ],
+  "edges": [
+    {"source":"generator_fault","target":"charging_output_reduced","rationale":"A possible generation fault could reduce charging output."},
+    {"source":"regulator_fault","target":"charging_output_reduced","rationale":"A possible regulation fault could reduce charging output."},
+    {"source":"wiring_fault","target":"power_delivery_reduced","rationale":"A connection or wiring fault could impair delivered power."},
+    {"source":"circuit_interruption","target":"power_delivery_reduced","rationale":"An interruption could prevent normal power delivery."},
+    {"source":"charging_output_reduced","target":"actual_bus_voltage_low","rationale":"Insufficient generated output could contribute to low bus voltage."},
+    {"source":"power_delivery_reduced","target":"actual_bus_voltage_low","rationale":"Impaired delivery could contribute to low bus voltage."},
+    {"source":"sensing_circuit_fault","target":"incorrect_warning_signal","rationale":"Incorrect sensing could produce an incorrect warning signal."},
+    {"source":"warning_system_fault","target":"incorrect_warning_signal","rationale":"A warning-system fault could produce an incorrect warning signal."},
+    {"source":"actual_bus_voltage_low","target":"reported_warning","rationale":"Actual low bus voltage could cause the reported charging warning."},
+    {"source":"incorrect_warning_signal","target":"reported_warning","rationale":"An incorrect warning signal could also account for the reported warning."},
+    {"source":"actual_bus_voltage_low","target":"reported_low_indication","rationale":"Actual low voltage could account for the low displayed voltage."},
+    {"source":"sensing_circuit_fault","target":"reported_low_indication","rationale":"A sensing-circuit fault could also account for a low displayed value."}
+  ],
+  "roots": ["reported_warning","reported_low_indication"]
+}

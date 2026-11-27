@@ -1,0 +1,46 @@
+{
+  "model_id": "invented-electrical-v1",
+  "label": "Invented electrical demonstration",
+  "parameters_source": "Explicitly invented toy priors and likelihoods; no aviation calibration.",
+  "invented": true,
+  "assumptions": [
+    "The three cause categories are mutually exclusive and exhaustive only in this toy model.",
+    "The two reported indications are conditionally independent given the toy cause category.",
+    "The model describes the observation time; no future outcome or operational action is inferred.",
+    "Jev's scripted case scores are displayed for comparison and are not reused as priors or likelihoods."
+  ],
+  "nodes": [
+    {
+      "id": "cause",
+      "label": "Toy explanatory category at the observation time",
+      "kind": "cause",
+      "states": ["electrical_fault", "indication_fault", "other"],
+      "parents": [],
+      "cpt": [{"when": {}, "probabilities": {"electrical_fault": 0.25, "indication_fault": 0.2, "other": 0.55}}]
+    },
+    {
+      "id": "warning",
+      "label": "Charging warning is reported",
+      "kind": "observation",
+      "states": ["yes", "no"],
+      "parents": ["cause"],
+      "cpt": [
+        {"when": {"cause": "electrical_fault"}, "probabilities": {"yes": 0.9, "no": 0.1}},
+        {"when": {"cause": "indication_fault"}, "probabilities": {"yes": 0.5, "no": 0.5}},
+        {"when": {"cause": "other"}, "probabilities": {"yes": 0.08, "no": 0.92}}
+      ]
+    },
+    {
+      "id": "low_voltage",
+      "label": "Low bus-voltage indication is reported",
+      "kind": "observation",
+      "states": ["yes", "no"],
+      "parents": ["cause"],
+      "cpt": [
+        {"when": {"cause": "electrical_fault"}, "probabilities": {"yes": 0.85, "no": 0.15}},
+        {"when": {"cause": "indication_fault"}, "probabilities": {"yes": 0.8, "no": 0.2}},
+        {"when": {"cause": "other"}, "probabilities": {"yes": 0.1, "no": 0.9}}
+      ]
+    }
+  ]
+}
