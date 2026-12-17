@@ -102,3 +102,4 @@ class ForecastReviewBindingAPITests(unittest.TestCase):
         code,_=self.request(self.path+'&material_id='+self.f.source['sha256'])
         self.assertEqual(code,200)
         self.assertEqual(self.source_lookup.call_args.args[-1],self.f.source['sha256'])
+

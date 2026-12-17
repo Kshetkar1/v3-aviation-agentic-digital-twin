@@ -126,3 +126,4 @@ class LearningReuseDedupTests(TestCase):
             result = self.reuse.resolve(binding["sha256"], self.target, self.store)
         self.assertEqual(versions.call_count, 2)
         self.assertEqual(result["knowledge"], latest)
+
