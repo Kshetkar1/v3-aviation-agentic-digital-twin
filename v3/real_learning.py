@@ -184,7 +184,7 @@ def _sources(reports, receipts, excluded_event_ids, before_date):
 
 
 def _notes(data, reports):
-    _require(type(data) is dict and set(data) == {"notes", "limitations"}
+    _require(type(data) is dict and set(data) in ({"notes", "limitations"}, {"notes", "limitations", "revisions"})
              and type(data["notes"]) is list and len(data["notes"]) <= 24
              and type(data["limitations"]) is list and 1 <= len(data["limitations"]) <= 20
              and all(_nonempty(value, 2000) for value in data["limitations"]),
@@ -199,6 +199,17 @@ def _notes(data, reports):
         _require(bool(fields), "A learning note quotation is absent from its historical report.")
         result.append({**deepcopy(note), "quote_fields": fields, "status": "model_interpretation_not_independently_verified"})
     _require(len({digest(note) for note in result}) == len(result), "Duplicate learning notes are not separate knowledge.")
+    revisions = data.get("revisions", [])
+    _require(type(revisions) is list and len(revisions) <= 24, "Revisions must be bounded.")
+    targets = set()
+    for revision in revisions:
+        _require(type(revision) is dict and set(revision) == {"previous_note_id", "replacement_note_index", "reason"}
+                 and type(revision["previous_note_id"]) is str and len(revision["previous_note_id"]) == 64
+                 and revision["previous_note_id"] not in targets
+                 and type(revision["replacement_note_index"]) is int
+                 and 0 <= revision["replacement_note_index"] < len(result)
+                 and _nonempty(revision["reason"], 2000), "Invalid source-backed notebook revision.")
+        targets.add(revision["previous_note_id"])
     return result, deepcopy(data["limitations"])
 
 
@@ -251,7 +262,7 @@ def learn_reports(reports, receipts, roles, call, model_identity, *, excluded_ev
             states[role["id"]] = {"role": role["id"], "status": "notes_added" if notes else "no_supported_notes",
                                   "before": {"note_count": 0, "report_ids": []},
                                   "after": {"note_count": len(notes), "report_ids": [r["report_id"] for r in applicable], "notes": notes},
-                                  "limitations": limits}
+                                  "limitations": limits, **({"revisions": deepcopy(packet["data"]["revisions"])} if packet["data"].get("revisions") else {})}
             completed.append(role["id"])
         content = {"schema_version": 1, "status": "completed", "foundation_weights_trained": False,
                    "method": "source-backed model-generated historical notes",

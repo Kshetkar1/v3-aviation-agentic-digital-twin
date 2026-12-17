@@ -26,6 +26,43 @@ def draft():
 
 
 class DecoderNegationReviewTests(unittest.TestCase):
+    def test_negated_certainty_with_article_preserves_qualitative_explanation(self):
+        statements = [
+            "The approved observations support tentative explanations, not a confirmed cause.",
+            "This is not an independently confirmed explanation.",
+            "This is not the proven cause.",
+        ]
+        for statement in statements:
+            with self.subTest(statement=statement):
+                result = _decode_summary({"status": "unavailable", "summary": statement}, "unavailable")
+                self.assertIn(statement, result)
+                self.assertIn("Bayesian inference is unavailable.", result)
+
+        value = draft()
+        value["summary"] = statements[0]
+        value["diagnosis"]["summary"] = statements[1]
+        value["diagnosis"]["explanations"][0]["reasoning"] = statements[2]
+        validated = validate_writer(value, context(), _decode_summary)
+        self.assertEqual(validated["diagnosis"], value["diagnosis"])
+        self.assertEqual(validated["prognosis"], value["prognosis"])
+        self.assertEqual(validated["status"], "unavailable")
+
+    def test_article_negation_cannot_hide_affirmative_or_double_negated_certainty(self):
+        statements = [
+            "This is not a confirmed cause, but the model confirms the cause.",
+            "This is not a confirmed cause and the fault is certain.",
+            "Not only is this a confirmed cause, it is certain.",
+            "No cause is not a confirmed cause.",
+            "None of these explanations is not a confirmed explanation.",
+            "This is not not a confirmed cause.",
+            "This is not an unconfirmed cause.",
+            "This is not a report that confirms the cause.",
+        ]
+        for statement in statements:
+            with self.subTest(statement=statement):
+                with self.assertRaises(ValueError):
+                    _decode_summary({"status": "unavailable", "summary": statement}, "unavailable")
+
     def test_ordinary_negative_confirmation_remains_negative(self):
         statements = [
             "No cause is confirmed.", "No fault has been confirmed.",

@@ -345,6 +345,11 @@ class RealResearchStore:
         candidate = self.review_task(task_id)
         if digest(check) != expected or review["candidate_sha256"] != candidate["candidate_sha256"] or review.get("approved") is not True:
             raise RealResearchError("The saved review is invalid or no longer matches its source.")
+        if review.get("schema_version") == 2:
+            from .observation_review import validate_review_source
+            validate_review_source(self, review)
+        elif "schema_version" in review:
+            raise RealResearchError("Unsupported observation review version.")
         return review
 
     def retrieve(self, observation_text, limit=3, max_characters=150000, *,

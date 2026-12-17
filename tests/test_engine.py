@@ -152,6 +152,7 @@ class EngineTests(unittest.TestCase):
     def test_keyring_uses_reference_service_and_provider_account(self):
         fake_result = SimpleNamespace(returncode=0, stdout=b"fake-keyring-secret")
         with patch("v3.providers.sys.platform", "darwin"), patch.dict("os.environ", {}, clear=True), \
+                patch("v3.providers._keychain_interpreter", return_value="/fixture/trusted/python"), \
                 patch("v3.providers.subprocess.run", return_value=fake_result) as child:
             value = _credential("openai")
         self.assertEqual(value, "fake-keyring-secret")

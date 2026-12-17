@@ -1,22 +1,26 @@
 """Bounded provider adapters. Credentials stay in memory; no automatic retries."""
 
+import importlib
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
+import ssl
 import subprocess
 import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYCHAIN_SERVICE = "org.aviation-agentic-digital-twin.control-plane.v1"
 V3_KEYCHAIN_SERVICE = "org.aviation-agentic-digital-twin.v3.connections.v1"
 PROVIDERS = ("openai", "anthropic", "jev")
+MAX_PROVIDER_REQUEST_BYTES = 400_000
 ENV_KEYS = {
     "openai": ("V3_OPENAI_API_KEY", "OPENAI_API_KEY"),
     "anthropic": ("V3_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"),
@@ -27,10 +31,125 @@ ENV_KEYS = {
 class ProviderError(RuntimeError):
     """Safe provider failure; raw upstream errors and credentials are excluded."""
 
-    def __init__(self, message, request=None, response=None):
+    def __init__(self, message, request=None, response=None, *, request_sent=None):
         super().__init__(message)
+        self.request_sent = request_sent
         self.request = request
         self.response = response
+
+
+def _has_trusted_certificates(context, capath=None):
+    """OpenSSL CA directories load lazily; verify their hashed entries too."""
+    if context.cert_store_stats().get("x509_ca", 0) > 0:
+        return True
+    if capath:
+        directory = Path(capath)
+        if directory.is_dir():
+            entries = [p for p in directory.iterdir() if re.fullmatch(r"[0-9a-fA-F]{8}\.[0-9]+", p.name)]
+            if len(entries) > 4096:
+                return False
+            for entry in entries:
+                if not entry.is_file():
+                    continue
+                try:
+                    context.load_verify_locations(cafile=str(entry))
+                except (OSError, ssl.SSLError):
+                    continue
+            return context.cert_store_stats().get("x509_ca", 0) > 0
+    return False
+
+
+def _certifi_bundle():
+    """Use only the installed certifi package, never download trust material."""
+    module = importlib.import_module("certifi")
+    bundle = module.where()
+    if not isinstance(bundle, str) or not Path(bundle).is_file():
+        raise ValueError("Unavailable CA bundle")
+    return bundle
+
+
+def _verified_ssl_context():
+    """Select trust before connecting; never retry by weakening verification."""
+    explicit = any(name in os.environ for name in ("SSL_CERT_FILE", "SSL_CERT_DIR"))
+    try:
+        if explicit:
+            cafile, capath = os.environ.get("SSL_CERT_FILE"), os.environ.get("SSL_CERT_DIR")
+            if (("SSL_CERT_FILE" in os.environ and (not cafile or not Path(cafile).is_file()))
+                    or ("SSL_CERT_DIR" in os.environ and (not capath or not Path(capath).is_dir()))):
+                raise ValueError("Invalid explicit trust configuration")
+            context = ssl.create_default_context(cafile=cafile, capath=capath)
+            usable = _has_trusted_certificates(context, capath)
+        else:
+            context = ssl.create_default_context()
+            usable = _has_trusted_certificates(context, ssl.get_default_verify_paths().capath)
+            if not usable:
+                context = ssl.create_default_context(cafile=_certifi_bundle())
+                usable = _has_trusted_certificates(context)
+        if not usable or context.verify_mode != ssl.CERT_REQUIRED or context.check_hostname is not True:
+            raise ValueError("Verified TLS trust unavailable")
+        return context
+    except (OSError, ssl.SSLError, ValueError, ImportError, AttributeError):
+        message = ("The configured TLS certificate trust is invalid. No provider request was sent."
+                   if explicit else "Verified TLS certificates are unavailable in this Python runtime. No provider request was sent.")
+        raise ProviderError(message, request_sent=False) from None
+
+
+def _is_certificate_failure(error):
+    return isinstance(error, ssl.SSLCertVerificationError) or (
+        isinstance(error, URLError) and isinstance(error.reason, ssl.SSLCertVerificationError))
+
+
+_HTTP_ERROR_BYTES = 16_384
+_HTTP_ERROR_CODES = frozenset({
+    "rate_limit_exceeded", "insufficient_quota", "invalid_api_key", "model_not_found",
+    "context_length_exceeded", "invalid_request_error", "authentication_error",
+    "permission_error", "not_found_error", "request_too_large", "server_error",
+    "overloaded_error", "billing_hard_limit_reached", "usage_limit_reached",
+})
+_HTTP_ERROR_TYPES = frozenset({
+    "rate_limit_error", "rate_limit_exceeded", "insufficient_quota", "invalid_request_error",
+    "authentication_error", "permission_error", "not_found_error", "request_too_large",
+    "server_error", "api_error", "overloaded_error", "tokens", "requests",
+})
+
+
+def _http_error_metadata(error, *, model=None, secret=None):
+    """Retain bounded diagnostic enums, never upstream messages or bodies.
+
+    A returned HTTP status is not proof of usage or billing. In particular this
+    metadata does not change request_sent or release a budget reservation.
+    """
+    result = {"error_code": "unknown", "error_type": "unknown"}
+    if type(error.code) is int and 100 <= error.code <= 599:
+        result["http_status"] = error.code
+    if (type(model) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}", model)
+            and not (secret and secret in model)):
+        result["model"] = model
+    try:
+        retry = error.headers.get("Retry-After") if error.headers is not None else None
+        if (type(retry) is str and len(retry) <= 32
+                and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", retry.strip())
+                and not (secret and secret in retry)):
+            seconds = float(retry)
+            if math.isfinite(seconds) and 0 <= seconds <= 86_400:
+                result["retry_after_seconds"] = seconds
+        raw = error.read(_HTTP_ERROR_BYTES + 1)
+        if type(raw) is bytes and len(raw) <= _HTTP_ERROR_BYTES:
+            value = json.loads(raw)
+            detail = value.get("error") if type(value) is dict else None
+            if type(detail) is dict:
+                for field, allowed in (("code", _HTTP_ERROR_CODES), ("type", _HTTP_ERROR_TYPES)):
+                    token = detail.get(field)
+                    if type(token) is str and token in allowed and not (secret and secret in token):
+                        result["error_" + field] = token
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+        pass
+    finally:
+        try:
+            error.close()
+        except OSError:
+            pass
+    return result
 
 
 def model_configuration():
@@ -68,7 +187,30 @@ def _keychain_presence(provider, service=KEYCHAIN_SERVICE):
 def _keychain_interpreter():
     """Reuse the reference runtime already trusted by the existing Keychain items."""
     reference = ROOT.parent / "Aviation Agentic Digital Twin" / ".venv" / "bin" / "python"
-    return str(reference) if reference.is_file() else sys.executable
+    if reference.is_file():
+        return str(reference)
+    # Worktrees must use the same trusted helper as the primary checkout.
+    try:
+        result = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=3, check=False, text=True)
+        if result.returncode == 0:
+            output = result.stdout
+            # Real text-mode subprocesses return str, but wrappers/mocks can
+            # return bytes. Decode strictly and never treat malformed output
+            # as an interpreter path or print it to diagnose the fallback.
+            if isinstance(output, bytes):
+                output = output.decode("utf-8")
+            if isinstance(output, str) and 0 < len(output) <= 4096:
+                common_dir = output.strip()
+                if common_dir and not any(ord(c) < 32 for c in common_dir) and Path(common_dir).is_absolute():
+                    primary = Path(common_dir).resolve().parent
+                    candidate = primary.parent / "Aviation Agentic Digital Twin" / ".venv" / "bin" / "python"
+                    if candidate.is_file():
+                        return str(candidate)
+    except (OSError, UnicodeError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return sys.executable
 
 
 def _keychain_password(provider, service=KEYCHAIN_SERVICE):
@@ -113,7 +255,7 @@ def _credential(provider):
                 return _check_secret(result.stdout.decode("utf-8").rstrip("\r\n"))
         except (OSError, UnicodeError, subprocess.TimeoutExpired):
             pass
-    raise ProviderError("The " + provider + " credential is unavailable. No provider request was sent.")
+    raise ProviderError("The " + provider + " credential is unavailable. No provider request was sent.", request_sent=False)
 
 
 def _check_secret(value):
@@ -135,6 +277,7 @@ def list_provider_models(provider):
     headers = {"Authorization": "Bearer " + secret, "Accept": "application/json"}
     if provider == "anthropic":
         headers["anthropic-version"] = "2026-10-21"
+    context = _verified_ssl_context()
     options, cursor = {}, None
     for page in range(3):
         query = {} if provider == "openai" else {"limit": 100}
@@ -142,7 +285,7 @@ def list_provider_models(provider):
             query["after_id"] = cursor
         url = base + ("?" + urlencode(query) if query else "")
         try:
-            with urlopen(Request(url, headers=headers, method="GET"), timeout=8) as response:
+            with urlopen(Request(url, headers=headers, method="GET"), timeout=8, context=context) as response:
                 raw = response.read(1_000_001)
             if len(raw) > 1_000_000:
                 raise ProviderError("The model inventory exceeded the local response limit.")
@@ -153,9 +296,8 @@ def list_provider_models(provider):
             if type(packet) is not dict or type(packet.get("data")) is not list:
                 raise ValueError()
         except HTTPError as error:
-            status = error.code
-            error.close()
-            raise ProviderError("The model inventory request returned HTTP " + str(status) + ".") from None
+            metadata = _http_error_metadata(error, secret=secret)
+            raise ProviderError("The model inventory request returned HTTP " + str(metadata.get("http_status", "unknown")) + ".", response=metadata) from None
         except (URLError, TimeoutError, OSError):
             raise ProviderError("The model inventory request failed or timed out.") from None
         except (UnicodeError, ValueError):
@@ -217,10 +359,36 @@ def _json_object(text):
     return value
 
 
+def completion_request_body(configuration, actor, task):
+    """Build the actual generative envelope without credentials or network I/O."""
+    item = configuration["models"].get(actor)
+    if not item or item["provider"] not in {"openai", "anthropic"}:
+        raise ProviderError("This stage requires a configured generative model.", request_sent=False)
+    prompt = json.dumps(task, ensure_ascii=False, allow_nan=False)
+    if item["provider"] == "openai":
+        return {"model": item["model_id"], "input": prompt, "store": False, "max_output_tokens": 6000,
+                "reasoning": {"effort": "low"}}
+    return {"model": item["model_id"], "max_tokens": 6000,
+            "messages": [{"role": "user", "content": prompt}], "output_config": {"effort": "low"}}
+
+
+def _encoded_request_body(body):
+    return json.dumps(body, allow_nan=False).encode("utf-8")
+
+
+def provider_request_bytes(body):
+    """Exact byte count using the same serializer as _post."""
+    return len(_encoded_request_body(body))
+
+
 class LiveProviders:
     """Each method sends a single request with a finite timeout and output bound."""
 
-    def __init__(self):
+    def __init__(self, *, require_budget=False):
+        self.budget = None
+        if require_budget:
+            from .execution_budget import ExecutionBudget
+            self.budget = ExecutionBudget(ROOT / "runtime/execution_budget.json")
         self.configuration = model_configuration()
         try:
             timeout = float(os.environ.get("V3_PROVIDER_TIMEOUT", "120"))
@@ -237,34 +405,71 @@ class LiveProviders:
             raise ProviderError("Missing provider connection: " + ", ".join(missing) + ". No live calls were made.")
 
     def _post(self, url, headers, body, secret):
-        encoded = json.dumps(body, allow_nan=False).encode("utf-8")
-        if len(encoded) > 400_000:
+        encoded = _encoded_request_body(body)
+        if len(encoded) > MAX_PROVIDER_REQUEST_BYTES:
             raise ProviderError("The complete request exceeds the local capacity. Inputs were not truncated.")
+        context = _verified_ssl_context()
+        reservation = None
+        if getattr(self, "budget", None) is not None:
+            reservation = self.budget.reserve(body)
         started = time.monotonic()
         try:
             request = Request(url, data=encoded, headers=headers, method="POST")
-            with urlopen(request, timeout=self.timeout) as response:
+            with urlopen(request, timeout=self.timeout, context=context) as response:
                 raw = response.read(2_000_001)
             if len(raw) > 2_000_000:
                 raise ProviderError("The provider response exceeded the local capacity.")
             value = json.loads(raw)
         except HTTPError as error:
-            code = error.code
-            error.close()
-            raise ProviderError("The provider returned HTTP " + str(code) + ". The run stopped without retry.") from None
-        except (URLError, TimeoutError, OSError):
+            metadata = _http_error_metadata(error, model=body.get("model"), secret=secret)
+            raise ProviderError("The provider returned HTTP " + str(metadata.get("http_status", "unknown")) + ". The run stopped without retry.", response=metadata) from None
+        except (URLError, TimeoutError, OSError) as error:
+            if _is_certificate_failure(error):
+                raise ProviderError("TLS certificate verification failed before the provider HTTP request was sent. The run stopped without retry.", request_sent=False) from None
             raise ProviderError("The provider connection failed or timed out. The run stopped without retry.") from None
         except (UnicodeError, ValueError):
             raise ProviderError("The provider returned an unreadable JSON response.") from None
         if type(value) is not dict:
             raise ProviderError("The provider returned an invalid response object.")
-        return _mask(value, secret), round((time.monotonic() - started) * 1000)
+        value = _mask(value, secret)
+        # This is local accounting metadata, never provider-controlled output.
+        value.pop("_v3_budget_receipt", None)
+        if type(reservation) is dict and reservation.get("reservation_id"):
+            metadata = {name: value[name] for name in
+                        ("model", "usage", "service_tier", "inference_geo", "speed") if name in value}
+            metadata["scripted"] = False
+            provider = {"api.openai.com": "openai", "api.anthropic.com": "anthropic",
+                        "api.typesafe.ai": "jev"}.get(urlsplit(url).hostname)
+            source = {"kind": "live_provider_response", "provider": provider}
+            response_id = value.get("id")
+            if isinstance(response_id, str) and 0 < len(response_id) <= 200 and all(ord(c) >= 32 for c in response_id):
+                source["response_id"] = response_id
+            else:
+                try:
+                    source["response_sha256"] = hashlib.sha256(json.dumps(
+                        value, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+                except (TypeError, ValueError, UnicodeError):
+                    # No trustworthy response identity means the hold remains.
+                    pass
+            try:
+                reconciliation = self.budget.settle(reservation, body, metadata, source=source)
+            except Exception:
+                # A local accounting failure must neither discard the returned
+                # provider response nor trigger a duplicate paid request.
+                reconciliation = {"status": "unconfirmed", "reason": "Usage reconciliation could not be confirmed. Inspect saved accounting before another paid call."}
+            value["_v3_budget_receipt"] = {"reservation": reservation,
+                                            "reconciliation": reconciliation}
+        return value, round((time.monotonic() - started) * 1000)
+
+    def request_body(self, actor, task):
+        return completion_request_body(self.configuration, actor, task)
 
     def complete(self, actor, stage, task):
         item = self.configuration["models"].get(actor)
         if not item or item["provider"] not in {"openai", "anthropic"}:
             raise ProviderError("This stage requires a configured generative model.")
         provider, model = item["provider"], item["model_id"]
+        body = self.request_body(actor, task)
         key = _credential(provider)
         prompt = json.dumps(task, ensure_ascii=False, allow_nan=False)
         if key in prompt:
@@ -273,13 +478,9 @@ class LiveProviders:
         if provider == "openai":
             url = "https://api.openai.com/v1/responses"
             headers["Authorization"] = "Bearer " + key
-            body = {"model": model, "input": prompt, "store": False, "max_output_tokens": 6000,
-                    "reasoning": {"effort": "low"}}
         else:
             url = "https://api.anthropic.com/v1/messages"
             headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
-            body = {"model": model, "max_tokens": 6000, "messages": [{"role": "user", "content": prompt}],
-                    "output_config": {"effort": "low"}}
         try:
             value, latency = self._post(url, headers, body, key)
         except ProviderError as error:
@@ -291,6 +492,8 @@ class LiveProviders:
         valid_model = isinstance(resolved, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}", resolved)
         response = {"model": resolved if valid_model else None, "usage": value.get("usage", {}),
                     "latency_ms": latency, "scripted": False}
+        if "_v3_budget_receipt" in value:
+            response["budget_receipt"] = value["_v3_budget_receipt"]
         if provider == "openai":
             for field in ("service_tier", "inference_geo"):
                 metadata = value.get(field)
@@ -354,6 +557,72 @@ class LiveProviders:
                     or type(score) not in (int, float) or not math.isfinite(score) or not 0 <= score <= 1):
                 raise ProviderError("Jev returned an invalid proposition probability. No substitute score was created.", body, value)
             scores.append({**candidate, "score": score})
-        return {"data": {"rankings": scores}, "request": body,
-                "response": {"answers": value["answers"], "model": model, "usage": value.get("usage", {}),
-                             "latency_ms": latency, "scripted": False}}
+        response = {"answers": value["answers"], "model": model, "usage": value.get("usage", {}),
+                    "latency_ms": latency, "scripted": False}
+        if "_v3_budget_receipt" in value:
+            response["budget_receipt"] = value["_v3_budget_receipt"]
+        return {"data": {"rankings": scores}, "request": body, "response": response}
+
+
+    def binary_probability(self, question_record):
+        """Elicit one named model parameter, never reinterpret a candidate rank.
+
+        The caller supplies screened background and a frozen model question.
+        Current-case observations are not accepted by this interface.
+        """
+        fields = {"question_id", "model_contract_sha256", "node_id", "when",
+                  "partition_position", "question", "conditioned_on", "source_context_sha256",
+                  "source_context", "state", "excluded_states", "population", "model_context",
+                  "state_definitions", "purpose", "required_return"}
+        if (type(question_record) is not dict or set(question_record) != fields
+                or any(type(question_record.get(k)) is not str or not question_record[k].strip()
+                       for k in ("question_id", "node_id", "question", "state", "population", "required_return"))
+                or len(question_record["question"]) > 12000
+                or question_record["purpose"] != "initial_parameter_elicitation_not_current_case_prediction"
+                or type(question_record["when"]) is not dict
+                or type(question_record["excluded_states"]) is not list
+                or type(question_record["partition_position"]) is not int
+                or question_record["partition_position"] not in (0, 1)
+                or question_record["conditioned_on"] != {"parents": question_record["when"], "not_states": question_record["excluded_states"]}):
+            raise ProviderError("A complete named model probability question is required.")
+        for k in ("model_contract_sha256", "source_context_sha256"):
+            if not re.fullmatch(r"[a-f0-9]{64}", str(question_record[k])):
+                raise ProviderError("Model and screened source fingerprints are required.")
+        from .model_contracts import digest
+        from .parameters import parameter_context
+        try:
+            screened_context = parameter_context(question_record["source_context"])
+            if digest(screened_context) != question_record["source_context_sha256"]:
+                raise ValueError("Changed source context")
+        except ValueError:
+            raise ProviderError("The named parameter needs an intact screened background context.") from None
+        key = _credential("jev")
+        model = self.configuration["models"]["jev"]["model_id"]
+        if model != "jev-1.14.0":
+            raise ProviderError("The Jev model must match the pinned version.")
+        qid = question_record["question_id"]
+        question = question_record["question"]
+        body = {"model": model, "state": question_record,
+                "questions": {qid: {"type": "noul", "instructions": question,
+                    "criteria": {"true": "The precisely defined proposition is true under the stated conditions.",
+                                 "false": "The precisely defined proposition is false under the stated conditions."}}}}
+        if key in json.dumps(body, ensure_ascii=False):
+            raise ProviderError("A credential appeared in the proposed request; it was rejected.")
+        try:
+            value, latency = self._post("https://api.typesafe.ai/v1/systemone",
+                {"Authorization": "Bearer " + key, "Content-Type": "application/json"}, body, key)
+        except ProviderError as error:
+            error.request = body
+            raise
+        answer = value.get("answers", {}).get(qid) if type(value.get("answers")) is dict else None
+        probability = answer.get("noul") if type(answer) is dict else None
+        if (value.get("model") != model or type(value.get("answers")) is not dict or set(value["answers"]) != {qid}
+                or type(answer) is not dict or set(answer) != {"type", "noul"}
+                or answer.get("type") != "noul" or type(probability) not in (float, int)
+                or not math.isfinite(probability) or not 0 <= probability <= 1):
+            raise ProviderError("Jev returned an invalid named probability; no substitute value was created.", body, value)
+        response = {"model": model, "answers": value["answers"], "usage": value.get("usage", {}),
+                    "latency_ms": latency, "scripted": False}
+        if "_v3_budget_receipt" in value:
+            response["budget_receipt"] = value["_v3_budget_receipt"]
+        return {"probability": probability, "request": body, "response": response}

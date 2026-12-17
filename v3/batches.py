@@ -1,4 +1,5 @@
 """Bounded independent standalone jobs, with durable status and no auto-resume."""
+from .input_limits import MAX_NARRATIVE_CHARACTERS
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -69,7 +70,7 @@ def validate_request(payload):
         reports = item.get("historical_reports", [])
         if type(job_label) is not str or not job_label.strip() or len(job_label) > 120:
             raise BatchError("Each run label must contain one to 120 characters.")
-        if type(narrative) is not str or not narrative.strip() or len(narrative) > 30000:
+        if type(narrative) is not str or not narrative.strip() or len(narrative) > MAX_NARRATIVE_CHARACTERS:
             raise BatchError("Each run needs a complete narrative within the supported size.")
         if mode not in ("demo", "live") or condition not in ("without_history", "with_history"):
             raise BatchError("Each run needs a supported mode and history condition.")

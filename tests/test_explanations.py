@@ -152,6 +152,44 @@ class ExplanationTests(unittest.TestCase):
         self.assertIn(event["id"], graph["source"])
         self.assertEqual(event["output"]["validated_graph"], graph)
 
+    def test_prompt_explains_terminal_observations_for_three_node_graph(self):
+        warning = "charging-system warning illuminates"
+        indication = "bus-voltage indication falls below its normal range"
+        proposal = {
+            "nodes": [
+                {"id": "mechanism", "label": "An invented common mechanism could explain both reports",
+                 "kind": "hypothesis", "evidence": [], "explanation": "A possible mechanism, not an established physical state."},
+                {"id": "warning", "label": warning, "kind": "observation", "evidence": [warning],
+                 "explanation": "Reported warning."},
+                {"id": "indication", "label": indication, "kind": "observation", "evidence": [indication],
+                 "explanation": "Reported indication."}],
+            "edges": [{"source": "mechanism", "target": target,
+                       "rationale": "This possible mechanism could explain the report."}
+                      for target in ("warning", "indication")],
+            "roots": ["warning", "indication"]}
+        original = deepcopy(proposal)
+        captured = []
+        class ThreeNodeProvider(ScriptedProviders):
+            def complete(self, actor, stage, task):
+                packet = super().complete(actor, stage, task)
+                if stage == "explanation_graph":
+                    captured.append(deepcopy(task))
+                    packet["data"] = deepcopy(proposal)
+                return packet
+        result = run(self.narrative, providers=ThreeNodeProvider())
+        self.assertEqual(len(result["explanation_graph"]["nodes"]), 3)
+        self.assertEqual(result["explanation_graph"]["roots"], ["warning", "indication"])
+        instructions = captured[0]["instructions"]
+        self.assertIn("no edge may originate from an observation node", instructions)
+        self.assertIn("Include every observation node in roots", instructions)
+        self.assertIn("intermediary physical states as hypotheses", instructions)
+        self.assertEqual(proposal, original)
+        invalid = deepcopy(proposal)
+        invalid["edges"] = [invalid["edges"][0],
+                            {"source": "warning", "target": "indication", "rationale": "Invalid observation-to-observation edge."}]
+        with self.assertRaisesRegex(ExplanationError, "terminal effects"):
+            self.validate(invalid)
+
     def test_invalid_provider_probability_retains_rejected_partial_trace(self):
         class InvalidProposal(ScriptedProviders):
             def complete(self, actor, stage, task):

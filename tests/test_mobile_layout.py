@@ -75,7 +75,7 @@ class MobileNavigationTests(unittest.TestCase):
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const source=fs.readFileSync('web/app.js','utf8'),start=source.indexOf('const viewMenu ='),end=source.indexOf('function setPage(',start);
 assert(start>=0&&end>start);const elements=new Map(),listeners={};let focused=null,navigations=[],prevented=0;
-for(const id of ['view-switcher','view-switcher-trigger','view-switcher-menu','open-workspace','open-multiple-runs']){
+for(const id of ['view-switcher','view-switcher-trigger','view-switcher-menu','open-workspace','open-multiple-runs','open-maha-expectations','open-pranav-expectations','open-jesse-expectations']){
  elements.set(id,{id,hidden:id==='view-switcher-menu',attrs:{},events:{},tabIndex:-1,
   setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,fn){this.events[k]=fn;},focus(){focused=this.id;}});
 }
@@ -90,10 +90,10 @@ vm.runInContext(wiring,context);
 const key=(target,value)=>target.events.keydown({key:value,currentTarget:target,preventDefault(){prevented++;}});
 key(trigger,'Enter');assert.equal(menu.hidden,false);assert.equal(trigger.attrs['aria-expanded'],'true');assert.equal(focused,'open-workspace');
 key(menu,'ArrowDown');assert.equal(focused,'open-multiple-runs');assert.equal(batch.tabIndex,0);assert.equal(workspace.tabIndex,-1);
-key(menu,'ArrowDown');assert.equal(focused,'open-workspace');key(menu,'End');assert.equal(focused,'open-multiple-runs');key(menu,'Home');assert.equal(focused,'open-workspace');
+key(menu,'ArrowDown');assert.equal(focused,'open-maha-expectations');key(menu,'ArrowDown');assert.equal(focused,'open-pranav-expectations');key(menu,'ArrowDown');assert.equal(focused,'open-jesse-expectations');key(menu,'ArrowDown');assert.equal(focused,'open-workspace');key(menu,'End');assert.equal(focused,'open-jesse-expectations');key(menu,'Home');assert.equal(focused,'open-workspace');
 key(menu,'Escape');assert.equal(menu.hidden,true);assert.equal(trigger.attrs['aria-expanded'],'false');assert.equal(focused,'view-switcher-trigger');
 key(trigger,' ');assert.equal(menu.hidden,false);for(const fn of listeners.click)fn({target:{id:'outside'}});assert.equal(menu.hidden,true);
-key(trigger,'ArrowUp');assert.equal(focused,'open-multiple-runs');for(const fn of listeners.focusin)fn({target:{id:'outside-focus'}});assert.equal(menu.hidden,true);
+key(trigger,'ArrowUp');assert.equal(focused,'open-jesse-expectations');for(const fn of listeners.focusin)fn({target:{id:'outside-focus'}});assert.equal(menu.hidden,true);
 trigger.events.click();assert.equal(menu.hidden,false);batch.events.click();assert.deepEqual(navigations,['batch']);assert.equal(menu.hidden,true);assert.equal(focused,'view-switcher-trigger');
 trigger.events.click();workspace.events.click();assert.deepEqual(navigations,['batch','workspace']);assert.equal(menu.hidden,true);
 assert(prevented>=8);

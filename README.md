@@ -29,14 +29,39 @@ A local research workbench for following an aviation narrative through specialis
 | Live agent workflow | Fable/Astra routing, specialists, Astra synthesis and encoding/decoding, Jev ranking, Fable final review | The connected workflow can execute and preserve its trace; this does not establish diagnostic accuracy. |
 | Numerical demonstration | Explicit discrete Bayesian example and a physical electrical-bench inverse/forecast model | Reproducible calculations under invented assumptions. |
 | Historical learning demonstration | Seven complete synthetic reports, three held-out synthetic cases, two evidence stages, matched conditions | Source-backed knowledge updates and a measurable comparison inside the synthetic experiment. |
-| Real-data preparation | A frozen 1,137-event cohort: 796 learning events and 341 shared-test events; persistent report memory and review tasks | Data preparation, separation and provenance. The full held-out evaluation has not run. |
-| Reviewed real development case | Source-exact staged loader; reusable specialist notes from two separate earlier reports; deterministic rollout calculation with saved source/version receipts | One bounded real-data development path. It does not establish accident-cause probabilities, calibrated prognosis, decision utility or a completed paired study. |
+| Real-data preparation | Current P2 package: 1,364 learning events / 1,410 reports; 584 test events / 623 aircraft tasks. Primary analysis is 571 events / 610 tasks; 13 flagged events are separate. Older packages remain preserved. | Fixed membership and provenance. The full held-out comparison has not run. |
+| Real study execution | Saved setup, cumulative learning, explicit forecast cutoffs, per-task model bindings, paired prediction locks and evaluation | Source and execution checks before live calls. Saving/preparing remains separate from running. |
+| Reviewed development pilots | Staged diagnosis work plus a completed two-arm, event-bounded prognosis pilot with saved input, parameter, calculation and outcome receipts | Process checks on already exposed cases, not blind accuracy or calibration. |
 | Live history comparison | A completed with/without-history walkthrough on an already exposed observation, with predictions saved before reference review | Both workflows executed. Neither identified the reference cause; the observation and reference targeted different event aspects, so this pair is not scored as diagnostic accuracy or evidence of a learning benefit. |
 | Reporting | Saved-result P1–P4 and combined HTML/PDF drafts | Inspectable method/results drafts. Instructor acceptance and the detailed P4 rubric remain unresolved. |
 
-The completed live pair retained **unavailable numerical Bayesian results and prognosis** because no applicable reviewed numerical model was supplied. Fable's acceptance of an explanation does not change that limitation.
+Earlier unmodeled live pairs retain their unavailable numerical results; they are not rewritten. The later prognosis development pilot calculated a 45% event probability in both arms using the same experimental table. That is not evidence of calibration or a historical-learning advantage. See the [current completion record](docs/REAL_DATA_COMPLETION_PLAN.md) for dated counts and unresolved study work.
 
 The [architecture guide](docs/ARCHITECTURE.md) explains the contracts behind these distinctions. The [documentation index](docs/INDEX.md) identifies current guides and dated checkpoints.
+
+### Set up a real study
+
+Open **Research → Real data**. Enter a study name, choose diagnosis or prognosis,
+select the prepared dataset, and describe the question. Prognosis also requires
+a forecast horizon. **Save study setup** preserves the question, fixed split,
+and two comparison conditions. Reopen the saved setup without running models.
+
+The catalog checks package metadata; it does not open current-case observations,
+test answers, or detailed review records. Missing or changed datasets are shown
+as unavailable. **Start study** checks the saved input, source, model, evaluation
+and budget requirements. Unmet requirements stop execution with a reason; they
+are not bypassed merely because the software is installed.
+
+### Forecasts and shared learning
+
+A forecast needs a separately reviewed earlier input and a protected later
+outcome. Diagnosis reviews do not automatically qualify. Existing compatible
+historical notebooks can be explicitly reused across studies without paying to
+learn their completed reports again. A partial frozen notebook is labeled partial.
+
+- [Forecast source reviews and execution](docs/STUDY_PROGNOSIS_API.md)
+- [Shared historical-learning lineage](docs/LEARNING_REUSE_API.md)
+- [Forecast wording versus probability scoring](docs/FORECAST_TEXT_SCORING.md)
 
 ### Try the prepared real case
 
@@ -66,7 +91,7 @@ python3 server.py --port 8763
 
 Open <http://127.0.0.1:8763>. If that port is occupied, choose another with `--port`. The server binds to this computer's loopback interface.
 
-For a first look, use the fixed **Demo**, or open **Research → Run synthetic experiment**. These paths use invented inputs and scripted actor responses, with no paid model calls. An edited arbitrary narrative requires **Live** mode; V3 does not silently substitute the demo.
+For a first look, use the fixed **Demo**, or open **Research → Synthetic demonstration → Run synthetic experiment**. These paths use invented inputs and scripted actor responses, with no paid model calls. An edited arbitrary narrative requires **Live** mode; V3 does not silently substitute the demo.
 
 For live work, open **Settings**, check the connection status and model IDs, then submit the intended narrative. Live calls send the narrative and supplied historical reports to the configured providers and may incur charges.
 
@@ -198,11 +223,27 @@ Use the **three-dot menu beside History** to switch between Workspace and Multip
 
 - **Workspace:** submit a narrative or use a linked case; follow the main agent diagram and expand the explanation or numerical graph.
 - **Multiple runs / Run side by side:** review two or three job inputs. The matched-history preset keeps the first two observations and modes aligned and supplies history only to the second arm.
-- **Research:** move through Model & evidence, Specialist learning, Compare the same case, Add new evidence, and Evaluate & report.
+- **Research:** open saved study setup, inspect readiness, follow five cumulative learning stages, and inspect the same-case comparison with both predictions locked before evaluation.
 - **History:** reopen saved work without rerunning providers. Failed, stopped and interrupted work keeps its status.
 - **Settings:** manage local connections, model choices and price assumptions.
 
 DM Sans is bundled locally. Contextual help supports focus, hover and touch; the main workflow does not depend on hidden implementation details.
+
+### Approved research workflow
+
+Workspace is the single-narrative walkthrough. Research is the resumable multi-case study. Both preserve Fable and Astra routing, selected specialists plus General, all Jev candidate estimates, explicit Bayesian encoding, calculation, decoding, and final review.
+
+The step inspector shows recorded inputs, findings, source receipts and a concise rationale. It does not claim to expose a model's private internal reasoning. The Bayesian Tree tab uses the saved model, with separate diagnosis/prognosis views, dark-green outlines for the highest-probability complete modeled assignment, zoom controls, Fit tree, panning and a full-screen view. It shows configured alternatives, not every physically possible aviation outcome; dependency arrows are not an accident timeline.
+
+The study has two conditions with the same model configuration, research rules, tools and test observations. Only the history condition receives the assigned historical reports and their saved learning. Each test case starts fresh. Specialist notebooks and probability-table updates are separate records; a notebook update never silently becomes a numerical table update.
+
+Source retrieval is mediated by a configured screening gateway. Missing policy, incomplete screening coverage, unreviewed observations or unadmitted numerical models stay blocked or explicitly unavailable. Merely saving configuration does not complete a scientific review. See [study service contracts](docs/STUDY_SERVICE_API.md), [replay contracts](docs/STUDY_RUNNER_API.md) and [model parameter contracts](docs/MODEL_PARAMETER_API.md).
+
+Research includes collapsed model, execution-configuration and review panels. Saving definitions or preparing questions does not call providers. Requesting Jev estimates is a separate explicit paid action, checked against the shared budget and server-side source receipts. Imported source configurations and reviewed coding records retain immutable versions; readiness declarations remain bound to the saved study. These controls store a review that has actually happened, rather than perform or certify scientific review themselves.
+
+Source configurations can optionally reference a private SQLite fingerprint store under `runtime/source_screening/full_corpus/`. It indexes all supplied normalized eight-token windows (and complete three-to-seven-token short fields), with field hashes and inventory counts; it does not store narrative text. This avoids the older per-record sampling cap and oversized JSON inventories. The store, source inventory and review are independently bound. Empty and shorter fields, paraphrases, translations, OCR differences and prior model knowledge remain explicit limitations. Building this store does not activate a policy or approve a study.
+
+The provider budget is one shared local cap. The reservation is a conservative upper bound, separate from the token-cost estimate and provider invoice. An uncertain request is not retried automatically. Do not run independent copies with copied budget ledgers concurrently: they do not share a cross-machine spending lock.
 
 ## Progress, stopping and recovery
 

@@ -123,6 +123,12 @@ def infer(model, evidence, targets=None):
     return {"marginals": {name: {state: float(weight / exact_total) for state, weight in values.items()}
                            for name, values in weights.items()},
             "unnormalized_marginals": unnormalized,
+            "arithmetic": {"normalizer_exact": str(exact_total),
+                           "state_weights_exact": {name: {state: str(weight) for state, weight in values.items()}
+                                                   for name, values in weights.items()},
+                           "posterior_exact": {name: {state: str(weight / exact_total) for state, weight in values.items()}
+                                               for name, values in weights.items()},
+                           "rule": "For each state, sum compatible complete-assignment CPT products, then divide by the evidence normalizer."},
             "evidence_probability": total, "evidence": dict(evidence),
             "method": "exact_joint_enumeration", "most_likely_scenario": scenario}
 
@@ -153,7 +159,12 @@ def graph_projection(model, prior, posterior, evidence, state_labels=None):
         "parameters_source": model.get("parameters_source"),
         "most_likely_scenario": deepcopy(posterior.get("most_likely_scenario")),
         "highlight_states": deepcopy(posterior.get("most_likely_scenario", {}).get("states", {})),
-        "limitations": ["The graph and probability tables are explicitly invented, uncalibrated demonstration inputs.",
-                        "This is the same calculation shown at the numerical specialists and downstream, not independent corroboration.",
+        "invented": model.get("invented") is True,
+        "limitations": [("The graph and probability tables are explicitly invented, uncalibrated demonstration inputs."
+                         if model.get("invented") is True else
+                         "The graph uses the supplied parameter sources and review; mathematical validity does not establish empirical calibration."),
+                        ("This is the same calculation shown at the numerical specialists and downstream, not independent corroboration."
+                         if model.get("invented") is True else
+                         "This graph projects the same saved inference result as the answer; it is not independent corroboration."),
                         "A highlighted assignment is a complete joint scenario, not a chronological or safest-action path."],
     }

@@ -39,7 +39,7 @@
 
 
 const $ = (selector) => document.querySelector(selector);
-const state = {ready:false,config: null, run: null, demo: null, busy: false, inspected: null, activeMode:"demo", drafts:{}, updateRole:null, networkNode:null,workflow:"linked",caseRecord:null,caseStageId:null,caseBusy:false,caseList:[],caseDemo:null,standaloneRun:null,pendingCaseEvidence:null,runHistory:[],historyLoaded:false,historyBusy:false,historySkipped:0,historyView:null,historyReturnWorkflow:"linked",page:"workspace",historyCases:[],caseEvidenceDrafts:{}};
+const state = {ready:false,config: null, run: null, demo: null, busy: false, inspected: null, activeMode:"demo", drafts:{}, updateRole:null, networkNode:null,workflow:"standalone",caseRecord:null,caseStageId:null,caseBusy:false,caseList:[],caseDemo:null,standaloneRun:null,pendingCaseEvidence:null,runHistory:[],historyLoaded:false,historyBusy:false,historySkipped:0,historyView:null,historyReturnWorkflow:"standalone",page:"workspace",historyCases:[],caseEvidenceDrafts:{}};
 const fallbackRoles = [
   {id:"mechanical",label:"Mechanical",perspective:"Mechanical systems and propulsion"},
   {id:"electrical",label:"Electrical",perspective:"Power, circuits and distribution"},
@@ -93,6 +93,7 @@ function earlierNodeProbabilities(node) {
 }
 const runProgress = {id:null,running:false,timer:null,controller:null,last:null,stopRequested:false,stopAcknowledged:false,responsePending:false,lastAttempt:null,cancelled:false,pending:false,uncertain:false,serverAcknowledged:false,partial:null};
 function renderRunProgress(record) {
+  globalThis.TraceInspector?.updateCase(runProgress.running ? (runProgress.partial || {}) : (state.run || {}), record, !runProgress.running && !!state.run);
   runProgress.last=record;$("#run-progress-panel").hidden=false;highlightLiveFlow(record);
   const terminal=["completed","failed","cancelled"].includes(record.status);if(terminal){runProgress.pending=false;runProgress.uncertain=false;if(runProgress.stopRequested)runProgress.stopAcknowledged=true;}
   $("#refresh-active-progress").hidden=!runProgress.uncertain;$("#retry-same-input").disabled=runProgress.pending||!runProgress.lastAttempt;$("#start-new-case").disabled=runProgress.pending;
@@ -165,6 +166,7 @@ async function requestRunStop() {
 }
 function showRunFailure(error) {
   const partial=error.partial||{};runProgress.partial=error.partial||null;const cancelled=partial.status==="cancelled"||runProgress.last?.status==="cancelled";
+  globalThis.TraceInspector?.updateCase(partial, runProgress.last, false);
   runProgress.cancelled=cancelled;runProgress.serverAcknowledged=cancelled||["failed","rejected","completed"].includes(partial.status)||Number.isInteger(error.httpStatus);if(cancelled)runProgress.stopAcknowledged=true;
   $("#run-failure-panel").hidden=false;$("#run-failure-title").textContent=cancelled?"Run stopped":runProgress.serverAcknowledged?"Run did not complete":"Connection interrupted";
   $("#run-failure-reason").textContent=cancelled?"You requested a stop. Completed responses were retained, and no further stages will be started.":!runProgress.serverAcknowledged?"The request connection was interrupted. The server may still be running this attempt; no automatic retry has been made.":error.message||"The server did not return a specific reason.";
@@ -181,7 +183,7 @@ async function reviewRetryInput() {
   if(attempt.kind==="linked"){
     try{if(state.caseRecord?.case_id!==attempt.caseId)loadCaseRecord(await api(`/api/cases/${encodeURIComponent(attempt.caseId)}`));$("#workflow-mode").value="linked";switchWorkflow();const evidence=attempt.evidence[0]||{};$("#case-new-evidence").value=evidence.text||"";$("#case-evidence-source").value=evidence.source||"";$("#case-evidence-uncertainty").value=evidence.uncertainty||"";$("#case-new-evidence").focus();renderCaseControls();}catch(_){$("#run-retry-guidance").textContent="The prior case could not be reopened. Open it from History before retrying.";return;}
   }else{
-    $("#workflow-mode").value="standalone";switchWorkflow();const payload=attempt.payload;$( `input[name=mode][value=${payload.mode}]`).checked=true;switchMode();$("#narrative").value=payload.narrative;$( `input[name=condition][value=${payload.condition}]`).checked=true;$("#history-list").replaceChildren();for(const report of payload.historical_reports||[])addHistory(report);$("#admitted-model").value=payload.admitted_model?JSON.stringify(payload.admitted_model,null,2):"";updateHistoryVisibility();$("#narrative").focus();
+    $("#workflow-mode").value="standalone";switchWorkflow();const payload=attempt.payload;$( `input[name=mode][value=${payload.mode}]`).checked=true;switchMode();$("#narrative").value=payload.narrative;$( `input[name=condition][value=${payload.condition}]`).checked=true;$("#history-list").replaceChildren();for(const report of payload.historical_reports||[])addHistory(report);$("#admitted-model").value=payload.admitted_model?JSON.stringify(payload.admitted_model,null,2):"";if(payload.task)restoreWorkspaceTask(payload.task);updateHistoryVisibility();$("#narrative").focus();
   }
   $("#run-retry-guidance").textContent="The same input is restored for review. Press its submit button when ready; live submission makes a new paid model request.";
 }
@@ -265,6 +267,7 @@ function renderTree() {
   renderMainCaseDecision();
   renderOutcomeSummary();
   highlightLiveFlow(runProgress.running?runProgress.last:null);
+  globalThis.TraceInspector?.updateCase(runProgress.running ? (runProgress.partial || {}) : (run || {}), runProgress.running ? runProgress.last : null, !runProgress.running && !!state.run);
 }
 
 function derivedOutcomes(run) {
@@ -823,14 +826,17 @@ function historyTimestamp(metadata) {
 }
 function historyIsPartial(result,metadata={}) {return metadata.partial===true||["failed","rejected","incomplete","partial","aborted","error","cancelled"].includes(result?.status);}
 function savedRunCostLabel(summary) {return window.CostUI?.label(summary) || "Cost unavailable · recorded usage and pricing required";}
+function historyRunTitle(metadata) {return typeof metadata.label==="string"&&metadata.label.trim()?metadata.label:metadata.mode==="live"?"Live run":metadata.mode==="demo"?"Invented demo":"Saved run";}
+function historyRunStatus(metadata) {const status=metadata.status==="cancelled"?"Stopped":metadata.partial?"Incomplete":humanize(metadata.status || "saved");return ["passed","failed","inconclusive"].includes(metadata.pilot_check_status)?`${status} · Pilot check ${metadata.pilot_check_status}`:status;}
 function historyExecutionLabel(metadata) {return /revalidat|replay/i.test(metadata.execution_mode || "")?"Replay / revalidation":"Saved output";}
 const viewMenu = {open:false,index:0};
-function closeViewMenu(restoreFocus=false) {viewMenu.open=false;$("#view-switcher-menu").hidden=true;$("#view-switcher-trigger").setAttribute("aria-expanded","false");for(const id of ["open-workspace","open-multiple-runs"])$("#"+id).tabIndex=-1;if(restoreFocus)$("#view-switcher-trigger").focus();}
-function focusViewMenu(index) {const ids=["open-workspace","open-multiple-runs"];viewMenu.index=(index+ids.length)%ids.length;ids.forEach((id,i)=>$("#"+id).tabIndex=i===viewMenu.index?0:-1);$("#"+ids[viewMenu.index]).focus();}
+function closeViewMenu(restoreFocus=false) {viewMenu.open=false;$("#view-switcher-menu").hidden=true;$("#view-switcher-trigger").setAttribute("aria-expanded","false");for(const id of ["open-workspace","open-multiple-runs","open-maha-expectations","open-pranav-expectations","open-jesse-expectations"])$("#"+id).tabIndex=-1;if(restoreFocus)$("#view-switcher-trigger").focus();}
+function focusViewMenu(index) {const ids=["open-workspace","open-multiple-runs","open-maha-expectations","open-pranav-expectations","open-jesse-expectations"];viewMenu.index=(index+ids.length)%ids.length;ids.forEach((id,i)=>$("#"+id).tabIndex=i===viewMenu.index?0:-1);$("#"+ids[viewMenu.index]).focus();}
 function openViewMenu(index=0) {viewMenu.open=true;$("#view-switcher-menu").hidden=false;$("#view-switcher-trigger").setAttribute("aria-expanded","true");focusViewMenu(index);}
 function toggleViewMenu() {if(viewMenu.open)closeViewMenu(true);else openViewMenu(state.page==="batch"?1:0);}
-function handleViewMenuKey(event) {if(["Enter"," ","ArrowDown","ArrowUp"].includes(event.key)&&event.currentTarget===$("#view-switcher-trigger")){event.preventDefault();openViewMenu(event.key==="ArrowUp"?1:state.page==="batch"?1:0);return;}if(!viewMenu.open)return;if(event.key==="Escape"){event.preventDefault();closeViewMenu(true);}else if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();focusViewMenu(viewMenu.index+(event.key==="ArrowDown"?1:-1));}else if(event.key==="Home"||event.key==="End"){event.preventDefault();focusViewMenu(event.key==="Home"?0:1);}}
+function handleViewMenuKey(event) {if(["Enter"," ","ArrowDown","ArrowUp"].includes(event.key)&&event.currentTarget===$("#view-switcher-trigger")){event.preventDefault();openViewMenu(event.key==="ArrowUp"?4:state.page==="batch"?1:0);return;}if(!viewMenu.open)return;if(event.key==="Escape"){event.preventDefault();closeViewMenu(true);}else if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();focusViewMenu(viewMenu.index+(event.key==="ArrowDown"?1:-1));}else if(event.key==="Home"||event.key==="End"){event.preventDefault();focusViewMenu(event.key==="Home"?0:4);}}
 window.ViewMenuUI={close:closeViewMenu};
+function showExpectations(person) { navigatePage("research"); closeViewMenu(false); for (const name of ["maha","pranav","jesse"]) $("#"+name+"-expectations").open=name===person; const detail=$("#"+person+"-expectations"); detail.querySelector("summary").focus({preventScroll:true}); detail.scrollIntoView({behavior:"auto",block:"start"}); }
 
 function setPage(page) {
   window.ViewMenuUI?.close(false);
@@ -842,6 +848,7 @@ function setPage(page) {
   progressPageChanged(page);
   window.ResearchUI?.onPage(page);
   window.SettingsUI?.onPage(page);
+  window.ExecutionBudgetUI?.onPage(page);
   window.BatchUI?.onPage(page);
 }
 function navigatePage(page) {
@@ -862,7 +869,7 @@ function renderRunHistory() {
   }
   $("#case-history-count").textContent=String(cases.length);$("#standalone-history-count").textContent=String(runs.length);
   for(const metadata of runs){const button=el("button",`history-run-item${metadata.partial?" incomplete-history-item":""}`);button.type="button";button.disabled=disabled;button.dataset.runId=metadata.run_id;
-    const labels=el("span","history-run-labels");labels.append(el("strong","",metadata.mode==="live"?"Live run":metadata.mode==="demo"?"Invented demo":"Saved run"),el("span","",metadata.status==="cancelled"?"Stopped":metadata.partial?"Incomplete":humanize(metadata.status || "saved")));button.append(labels);
+    const labels=el("span","history-run-labels");labels.append(el("strong","",historyRunTitle(metadata)),el("span","",historyRunStatus(metadata)));button.append(labels);
     button.append(el("span","history-run-preview",metadata.narrative_preview || "No narrative preview recorded."),el("small","",`${historyConditionLabel(metadata.condition)} · ${historyExecutionLabel(metadata)}`),el("small","",historyTimestamp(metadata)),el("small","history-cost-summary",savedRunCostLabel(metadata.cost_summary)));button.addEventListener("click",()=>openHistoryRun(metadata));target.append(button);
   }
   const suffix=state.historySkipped?` ${state.historySkipped} unreadable record${state.historySkipped===1?" was":"s were"} omitted.`:"";
@@ -903,8 +910,8 @@ function renderSavedRunView() {
 }
 
 function setBusy(busy) {
-  busy=busy||runProgress.pending;state.busy=busy;$("#run-button").disabled=busy;$("#load-demo").disabled=busy;
-  document.querySelectorAll('#run-form input,#run-form textarea,#add-history').forEach(node=>node.disabled=busy || (node.id==="live-option" && !state.config?.live_available));
+  busy=busy||runProgress.pending;state.busy=busy;$("#workspace-new-analysis").disabled=busy;$("#run-button").disabled=busy;$("#load-demo").disabled=busy;
+  document.querySelectorAll('#run-form input,#run-form textarea,#run-form select,#add-history').forEach(node=>node.disabled=busy || (node.id==="live-option" && !state.config?.live_available));
   $("#run-button span:first-child").textContent=busy?"Tracing the narrative…":"Trace this narrative";
   updateModeHelp();
   renderCaseControls();
@@ -912,7 +919,7 @@ function setBusy(busy) {
 }
 function updateModeHelp() {
   const live=$("input[name=mode]:checked").value==="live";
-  $("#admitted-model-fields").hidden=!live;
+  $("#admitted-model-fields").hidden=!live;$("#workspace-task-fields").hidden=!live;
   $("#mode-help").textContent=live?"Uses your saved provider connections. Sends these inputs to your external model providers and incurs API charges. Bayesian inference needs a reviewed network parameterization; otherwise the result will explain its unavailability.":"Fixed invented demonstration with illustrative probabilities. Choose live models for your own narrative.";
   $("#narrative").readOnly=!live;
   document.querySelectorAll(".history-input").forEach(node=>node.readOnly=!live);
@@ -927,12 +934,12 @@ function updateHistoryVisibility() {
   updateModeHelp();
 }
 function addHistory(text="") {const count=document.querySelectorAll(".history-input").length+1;const textarea=el("textarea","history-input");textarea.id=`history-${count}`;textarea.rows=5;textarea.placeholder="Paste a complete historical report…";textarea.setAttribute("aria-label",`Complete historical report ${count}`);textarea.value=text;textarea.readOnly=$("input[name=mode]:checked").value==="demo";$("#history-list").append(textarea);return textarea;}
-function captureDraft() {state.drafts[state.activeMode]={narrative:$("#narrative").value,reports:[...document.querySelectorAll(".history-input")].map(node=>node.value),admittedModel:$("#admitted-model").value};}
+function captureDraft() {state.drafts[state.activeMode]={narrative:$("#narrative").value,reports:[...document.querySelectorAll(".history-input")].map(node=>node.value),admittedModel:$("#admitted-model").value,task:{task_type:$("#workspace-task-type").value,question:$("#workspace-task-question").value,observation_cutoff:$("#workspace-task-cutoff").value,forecast_event:$("#workspace-forecast-event").value,forecast_horizon:$("#workspace-forecast-horizon").value}};}
 function switchMode() {
   captureDraft();const nextMode=$("input[name=mode]:checked").value;
   const draft=nextMode==="demo"?{narrative:state.demo?.narrative || "",reports:state.demo?.historical_reports || (state.demo?.historical_report?[state.demo.historical_report]:[])}:state.drafts.live || {narrative:"",reports:[]};
   $("#narrative").value=draft.narrative;$("#history-list").replaceChildren();
-  $("#admitted-model").value=draft.admittedModel || "";
+  $("#admitted-model").value=draft.admittedModel || "";if(draft.task)restoreWorkspaceTask(draft.task);
   for(const report of draft.reports.length?draft.reports:[""])addHistory(report);
   state.activeMode=nextMode;updateModeHelp();updateHistoryVisibility();
 }
@@ -943,6 +950,18 @@ async function loadDemo() {
     $("input[name=mode][value=demo]").checked=true;state.activeMode="demo";updateModeHelp();setNotice("#run-error","");
   }catch(error){setNotice("#run-error",`Could not load the invented example. ${error.message}`);}
 }
+function restoreWorkspaceTask(task) {
+  if(!task)return;
+  for(const [key,id] of Object.entries({task_type:"workspace-task-type",question:"workspace-task-question",observation_cutoff:"workspace-task-cutoff",forecast_event:"workspace-forecast-event",forecast_horizon:"workspace-forecast-horizon"}))$("#"+id).value=task[key] || "";
+  $("#workspace-prognosis-fields").hidden=task.task_type!=="prognosis";
+}
+function workspaceTask() {
+  const kind=$("#workspace-task-type").value, question=$("#workspace-task-question").value.trim(), cutoff=$("#workspace-task-cutoff").value.trim();
+  const future=kind==="prognosis", forecast_event=future?$("#workspace-forecast-event").value.trim():null, forecast_horizon=future?$("#workspace-forecast-horizon").value.trim():null;
+  if(!question||!cutoff||future&&(!forecast_event||!forecast_horizon))throw Error("Enter the exact question and available-information boundary. Prognosis also needs a future event and prediction horizon.");
+  return {task_type:kind,question,observation_cutoff:cutoff,forecast_event,forecast_horizon};
+}
+$("#workspace-task-type").addEventListener("change",()=>{const future=$("#workspace-task-type").value==="prognosis";$("#workspace-prognosis-fields").hidden=!future;});
 $("#run-form").addEventListener("submit",async event=>{
   event.preventDefault();if(state.busy)return;
   const narrative=$("#narrative").value.trim();const mode=$("input[name=mode]:checked").value;const condition=$("input[name=condition]:checked").value;
@@ -950,17 +969,19 @@ $("#run-form").addEventListener("submit",async event=>{
   if(!narrative){setNotice("#run-error","Enter a current-case narrative first.");return;}
   if(condition==="with_history" && !historical_reports.length && !state.pilotInput?.knowledge_version){setNotice("#run-error","Add at least one complete historical report for this condition.");return;}
   if(mode==="live" && !state.config?.live_available){setNotice("#run-error","Live provider connections are unavailable. The invented demo remains available.");return;}
+  let task; if(mode==="live"){try{task=workspaceTask();}catch(error){setNotice("#run-error",error.message);return;}}
   let admittedModel;
   if(mode==="live" && $("#admitted-model").value.trim()){try{admittedModel=JSON.parse($("#admitted-model").value);}catch{setNotice("#run-error","The reviewed model package must be valid JSON.");return;}}
   setNotice("#run-error","");$("#partial-run").hidden=true;setBusy(true);
   const progress_id=startRunProgress();let runSucceeded=false;
-  try{const payload={mode,narrative,condition,historical_reports,progress_id};if(state.pilotInput?.narrative===narrative && mode==="live"){payload.input_source={...state.pilotInput.input_source};if(condition==="with_history" && state.pilotInput.knowledge_version)payload.knowledge_version=state.pilotInput.knowledge_version;}if(admittedModel!==undefined)payload.admitted_model=admittedModel;runProgress.lastAttempt={kind:"standalone",payload:{...payload}};const run=await api("/api/run",{method:"POST",body:JSON.stringify(payload)});runSucceeded=true;state.standaloneRun=run;renderRun(run);}
+  try{const payload={mode,narrative,condition,historical_reports,progress_id};if(task)payload.task=task;if(state.pilotInput?.narrative===narrative && mode==="live"){payload.input_source={...state.pilotInput.input_source};if(condition==="with_history" && state.pilotInput.knowledge_version)payload.knowledge_version=state.pilotInput.knowledge_version;}if(admittedModel!==undefined)payload.admitted_model=admittedModel;runProgress.lastAttempt={kind:"standalone",payload:{...payload}};const run=await api("/api/run",{method:"POST",body:JSON.stringify(payload)});runSucceeded=true;state.standaloneRun=run;renderRun(run);}
   catch(error){showRunFailure(error);setNotice("#run-error",error.message);$("#run-state").textContent=runProgress.cancelled?"Stopped by user":"Latest attempt failed";$("#run-state").className=`status-pill ${runProgress.cancelled?"stopped":"failed"}`;
     if(error.partial){$("#partial-run").hidden=false;$("#partial-run-json").textContent=stringValue(error.partial);}
     setNotice("#run-notice",state.run?(runProgress.cancelled?"LATEST ATTEMPT STOPPED · The tree and comparison below show the previous saved run.":"LATEST ATTEMPT FAILED · The tree and comparison below still show the previous completed run. Inspect the incomplete trace beside the input for this attempt’s recorded events."):runProgress.cancelled?"ATTEMPT STOPPED · No completed model output is available.":"ATTEMPT FAILED · No completed model output is available. Inspect any returned incomplete trace beside the input.");
     announce(runProgress.cancelled?"Run stopped by user.":`Run failed. ${error.message}`);}
   finally{await finishRunProgress(runSucceeded);setBusy(false);}
 });
+$("#workspace-new-analysis").addEventListener("click",()=>{if(state.busy||runProgress.pending)return;state.pilotInput=null;state.standaloneRun=null;$("#narrative").value="";clearRunDisplay();$("#narrative").focus();});
 $("#stop-active-run").addEventListener("click",requestRunStop);
 $("#refresh-active-progress").addEventListener("click",()=>{if(runProgress.id&&runProgress.pending){runProgress.running=true;pauseRunProgress();pollRunProgress(runProgress.id);}});
 $("#retry-same-input").addEventListener("click",reviewRetryInput);
@@ -972,6 +993,9 @@ $("#open-history").addEventListener("click",()=>navigatePage("history"));
 $("#open-research").addEventListener("click",()=>navigatePage("research"));
 $("#open-workspace").addEventListener("click",()=>{navigatePage("workspace");closeViewMenu(true);});
 $("#open-multiple-runs").addEventListener("click",()=>{navigatePage("batch");closeViewMenu(true);});
+$("#open-maha-expectations").addEventListener("click",()=>showExpectations("maha"));
+$("#open-pranav-expectations").addEventListener("click",()=>showExpectations("pranav"));
+$("#open-jesse-expectations").addEventListener("click",()=>showExpectations("jesse"));
 $("#view-switcher-trigger").addEventListener("click",toggleViewMenu);
 $("#view-switcher-trigger").addEventListener("keydown",handleViewMenuKey);
 $("#view-switcher-menu").addEventListener("keydown",handleViewMenuKey);

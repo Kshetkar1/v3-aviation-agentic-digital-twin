@@ -17,7 +17,7 @@ WRITER_SCHEMA = {
     "diagnosis": {"summary": "what the current evidence supports, with uncertainty",
                   "observations": ["exact current-narrative quotation"],
                   "explanations": [{"candidate_id": "existing candidate id", "reasoning": "why this is plausible or uncertain; no numbers",
-                                    "evidence": ["exact quotation already supporting this candidate"]}],
+                                    "evidence": ["copy an entire string verbatim from this candidate's evidence list; no excerpts, shortening, merging, or reassignment"]}],
                   "limitations": ["missing evidence or model limitation"]},
     "prognosis": {"status": "same computed/unavailable status as supplied prognosis contract",
                   "summary": "future outlook only if modeled, otherwise explicitly unavailable; no numbers",
@@ -35,14 +35,22 @@ _ANAPHORIC_OBJECT = re.compile(
     r"\s+(?:(?:another|either)\s+)?(?P<one>one)(?=\s*(?:[.!?;,:]|$))", re.I)
 
 
+_QUALITATIVE_CONTRIBUTORS = re.compile(
+    r"\bwhether\s+more\s+than\s+(?P<one>one)"
+    r"(?:\s+(?:cause|factor|mechanism))?\s+contributed\b", re.I)
+
+
 def has_numerical_claim(text):
     """Keep number checks strict without treating referential 'one' as a count.
 
     Exempt only bounded nounless references such as 'does not describe one.'
-    and 'does not distinguish either one.' Every other token is checked independently;
+    and 'does not distinguish either one', plus the qualitative uncertainty
+    'whether more than one [cause/factor/mechanism] contributed'.
+    Every other token is checked independently;
     a valid pronoun never masks a later quantity in the same sentence.
     """
-    anaphors = {match.span("one") for match in _ANAPHORIC_OBJECT.finditer(text)}
+    anaphors = {match.span("one") for pattern in (_ANAPHORIC_OBJECT, _QUALITATIVE_CONTRIBUTORS)
+                for match in pattern.finditer(text)}
     return any(match.group().lower() != "one" or match.span() not in anaphors
                for match in NUMERICAL.finditer(text))
 
@@ -54,6 +62,7 @@ _AUX = r"(?:is|are|was|were|be|been|being|has|have|had|can|could|yet|currently|e
 _ADJECTIVE = r"(?:independent|verified|supporting|available|direct|current|reviewed|reliable|validated|physical|specific|definitive|actual|underlying|root|future|probable|known|single)"
 _SUBJECT = r"(?:causes?|faults?|explanations?|mechanisms?|diagnos(?:is|es)|sources?|conclusions?|outcomes?|forecasts?|possibilit(?:y|ies)|hypothes(?:is|es)|evidence|measurements?|observations?|data|findings?|results?|analysis|tests?|models?)"
 _DIRECT_NEGATION = re.compile(r"\b(?:cannot|can't|couldn't|wouldn't|not|never)\s+(?:" + _AUX + r"\s+){0,5}$", re.I)
+_NEGATED_ARTICLE = re.compile(r"\bnot\s+(?:a|an|the)\s+(?:(?:fully|independently|reliably|conclusively)\s+){0,3}$", re.I)
 _NEGATIVE_SUBJECT = re.compile(r"\bno\s+(?:" + _ADJECTIVE + r"\s+){0,4}" + _SUBJECT + r"\s+(?:" + _AUX + r"\s+){0,5}$", re.I)
 _NONE_SUBJECT = re.compile(r"\bnone(?:\s+of\s+(?:the|these|those)\s+(?:" + _ADJECTIVE + r"\s+){0,4}" + _SUBJECT + r")?\s+(?:" + _AUX + r"\s+){0,5}$", re.I)
 _NEITHER_SUBJECT = re.compile(r"\bneither\s+(?:[A-Za-z][A-Za-z'-]*\s+){0,18}$", re.I)
@@ -63,9 +72,16 @@ _NEGATIVE_ATTRIBUTIVE = re.compile(r"\bno\s+(?:(?:fully|independently|reliably|c
 def _negated_marker(clause, match):
     before, after = clause[:match.start()], clause[match.end():]
     direct = _DIRECT_NEGATION.search(before)
+    if (direct is None and match.group().lower() in {"definite", "confirmed", "proven", "certain"}
+            and re.match(r"\s+" + _SUBJECT + r"\b", after, re.I)):
+        # 'Not a confirmed cause' denies an attributive certainty claim. The
+        # determiner is allowed only before a certainty adjective + known noun,
+        # not across an arbitrary phrase that could hide an affirmative claim.
+        direct = _NEGATED_ARTICLE.search(before)
     if direct:
         earlier = before[:direct.start()]
         if (_NEGATIVE_SUBJECT.search(earlier) or _NONE_SUBJECT.search(earlier)
+                or _DIRECT_NEGATION.search(earlier)
                 or (_NEITHER_SUBJECT.search(earlier) and not _CLAIM.search(earlier))):
             # 'No cause is not confirmed' is not ordinary uncertainty.
             return False
@@ -84,7 +100,7 @@ def _negated_marker(clause, match):
 def has_confirmation_claim(text):
     """Conservative marker check; a model review still checks meaning/evidence."""
     for clause in _CLAUSE_BOUNDARY.split(text):
-        if re.search(r"\b(?:not|never)\s+(?:(?:yet|currently|entirely)\s+)?(?:unconfirmed|uncertain)\b", clause, re.I):
+        if re.search(r"\b(?:not|never)\s+(?:(?:a|an|the)\s+)?(?:(?:yet|currently|entirely)\s+)?(?:unconfirmed|uncertain)\b", clause, re.I):
             return True
         if any(not _negated_marker(clause, match) for match in _CLAIM.finditer(clause)):
             return True
@@ -186,18 +202,30 @@ def validate_review(review):
     return deepcopy(review)
 
 
-WRITER_INSTRUCTION = (
+TARGET_FIDELITY_INSTRUCTION = (
+    "Preserve the exact declared target, reference event and time boundary supplied in the task and model_target. "
+    "Do not replace that target with a different or narrower time interval. Label any narrower mechanism as a hypothesis, "
+    "not as the model target or the meaning of its probability. "
+    "Treat unmeasured size, magnitude and detectability as unknown unless supplied reviewed evidence provides relevant "
+    "measurements or detection limits. Do not infer small, large, substantial, detectable or undetectable from missing evidence, "
+    "and do not claim comparative physical support from those unsupported qualifiers. Do not invent dimensions or physical behavior. ")
+
+WRITER_INSTRUCTION = (TARGET_FIDELITY_INSTRUCTION +
     "Write the final structured diagnosis and prognosis explanation from the supplied evidence and calculations. "
     "Explain how observations support alternative candidate mechanisms, what conflicts, and what remains unknown. "
     "A highly scored reported fact is not automatically a cause. Jev estimates are not Bayesian posterior probabilities. "
     "Do not add candidates, evidence, causal certainty, numerical statements, or future events. Quote observations exactly. "
-    "Use only existing candidate IDs, and bind their evidence to the provided supporting quotations. "
+    "Use only existing candidate IDs. For each diagnosis.explanations[].evidence item, copy one entire string "
+    "verbatim from that same candidate's evidence list. Do not shorten, excerpt, paraphrase, merge, or reassign "
+    "evidence between candidates, even when a shorter phrase occurs in the narrative. If space is limited, "
+    "select fewer complete evidence entries instead of abbreviating an entry. "
     "Keep the Bayesian status and prognosis status exactly as supplied. When a future event and horizon are not modeled, explicitly say prognosis is unavailable. "
     "Use no digits, percentages or number words in prose; the application appends immutable numeric results. "
     "For an invented model, explicitly say invented or toy and retain that applicability limitation.")
-REVIEW_INSTRUCTION = (
+REVIEW_INSTRUCTION = (TARGET_FIDELITY_INSTRUCTION +
     "Independently review Astra's final explanation against the supplied current narrative, candidates and immutable model results. "
     "Check exact evidence support, contradictions, missing observations, uncertainty, numerical fidelity and forecast support. "
+    "Flag target-time narrowing and unsupported size or detectability claims; request concrete corrections rather than accepting them. "
     "Do not mistake a Jev-scored reported fact for a diagnosis. Do not equate model probabilities with verified aircraft causes. "
     "If prognosis is unavailable, any asserted future event is an issue. This is a model review, not independent validation. "
     "Accept only if every check passes and there are no issues. Request revision with concrete corrections for fixable issues; reject unsupported conclusions that cannot be accepted.")

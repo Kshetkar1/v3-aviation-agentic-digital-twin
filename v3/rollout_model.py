@@ -6,6 +6,7 @@ a mechanical root-cause diagnosis, an operational action, or a probability model
 """
 from __future__ import annotations
 
+from .input_limits import MAX_NARRATIVE_CHARACTERS
 from copy import deepcopy
 from fractions import Fraction
 from itertools import product
@@ -57,7 +58,7 @@ def _float(value):
 def _measurement(value):
     _require(type(value) is dict and set(value) == MEASUREMENT_KEYS, "Each sample needs identity, speed, runway distance and source references.")
     for key in ("id", "source_span_id", "source_quote"):
-        _require(type(value[key]) is str and bool(value[key].strip()) and len(value[key]) <= (30000 if key == "source_quote" else 200),
+        _require(type(value[key]) is str and bool(value[key].strip()) and len(value[key]) <= (MAX_NARRATIVE_CHARACTERS if key == "source_quote" else 200),
                  "Every sample needs a nonempty bounded identity and source reference.")
     _number(value["speed_knots"], "Groundspeed", nonnegative=True)
     _number(value["remaining_feet"], "Remaining distance", nonnegative=True)

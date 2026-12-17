@@ -81,6 +81,51 @@ def _cause_nodes(calculation):
             and _distribution(node.get("posterior"))]
 
 
+def _discrete_forecast(calculation, task=None):
+    """Validate explicit numeric or event-defined horizon without inventing one."""
+    contract = _dict(calculation.get("forecast_contract"))
+    horizon, description = contract.get("horizon_seconds"), contract.get("horizon_text")
+    origin, targets = contract.get("origin"), contract.get("targets")
+    numeric = type(horizon) in (int, float) and math.isfinite(horizon) and horizon > 0
+    event_defined = type(description) is str and bool(description.strip()) and len(description) <= 10000
+    # Two competing horizon definitions are not silently resolved.
+    if (numeric == event_defined or (event_defined and "horizon_seconds" in contract)
+            or type(origin) is not str or not origin.strip() or len(origin) > 10000
+            or type(targets) is not list or not targets):
+        return None
+    if event_defined and type(task) is dict:
+        if (task.get("task_type") != "prognosis" or task.get("observation_cutoff") != origin
+                or task.get("forecast_horizon") != description):
+            return None
+    marginals = _dict(calculation.get("target_marginals"))
+    nodes = _dict(calculation.get("graph")).get("nodes", [])
+    graph = {node.get("id"): node for node in nodes if type(node) is dict} if type(nodes) is list else {}
+    values, statements = {}, []
+    for target in targets:
+        if type(target) is not dict or set(target) != {"node_id", "state", "event"}:
+            return None
+        node, state, event = target.get("node_id"), target.get("state"), target.get("event")
+        distribution = marginals.get(node) if type(node) is str else None
+        if (not _distribution(distribution) or type(state) is not str or state not in distribution
+                or type(event) is not str or not event.strip() or len(event) > 10000):
+            return None
+        # New event-defined contracts must identify an actual outcome node.
+        # Legacy numeric contracts remain readable without a saved projection.
+        if event_defined and (node not in graph or graph[node].get("kind") != "outcome"
+                              or graph[node].get("posterior") != distribution):
+            return None
+        key = node + ":" + state
+        if key in values:
+            return None
+        values[key] = distribution[state]
+        when = (" during the declared horizon (" + description + "), from " + origin
+                if event_defined else " at " + _number(horizon) + " seconds from " + origin)
+        statements.append(event + when + " has modeled probability " + _number(distribution[state]) + ".")
+    return {"probabilities": values, "statements": statements,
+            "horizon": ({"kind": "event_defined", "description": description, "origin": origin}
+                        if event_defined else {"seconds": horizon, "origin": origin})}
+
+
 def _with_final_explanation(outcomes, run):
     """Enrich prose only after the saved bounded review accepted the draft."""
     review = _dict(run.get("final_review"))
@@ -189,25 +234,8 @@ def summarize_outcomes(run):
         if type(assumption) is str and assumption:
             prognosis["limitations"].append(assumption)
     else:
-        contract = _dict(calculation.get("forecast_contract"))
-        horizon, origin, targets = contract.get("horizon_seconds"), contract.get("origin"), contract.get("targets")
-        marginals = _dict(calculation.get("target_marginals"))
-        if (type(horizon) in (int, float) and math.isfinite(horizon) and horizon > 0
-                and type(origin) is str and origin.strip() and type(targets) is list and targets):
-            values, statements = {}, []
-            for target in targets:
-                if type(target) is not dict:
-                    break
-                node, state, event = target.get("node_id"), target.get("state"), target.get("event")
-                distribution = marginals.get(node)
-                if (not _distribution(distribution) or type(state) is not str or state not in distribution
-                        or type(event) is not str or not event.strip()):
-                    break
-                values[node + ":" + state] = distribution[state]
-                statements.append(event + " at " + _number(horizon) + " seconds from " + origin +
-                                  " has modeled probability " + _number(distribution[state]) + ".")
-            else:
-                prognosis.update(status="computed", label="Prognosis under the saved model", statements=statements,
-                                 probabilities=values, horizon={"seconds": horizon, "origin": origin},
-                                 basis="Explicit saved future-event contract and computed target marginals under the supplied model.")
+        forecast = _discrete_forecast(calculation, run.get("task"))
+        if forecast is not None:
+            prognosis.update(status="computed", label="Prognosis under the saved model", **forecast,
+                             basis="Explicit saved future-event contract and computed target marginals under the supplied model.")
     return deepcopy(_with_final_explanation({"diagnosis": diagnosis, "prognosis": prognosis}, run))

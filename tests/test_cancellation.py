@@ -166,6 +166,10 @@ class CancellationAPITests(unittest.TestCase):
         self.store = CaseStore(Path(self.temp.name) / "cases")
         self.patches = [patch.object(server, "RUNS", Path(self.temp.name) / "runs"),
                         patch.object(server, "CASE_STORE", self.store),
+                        # These HTTP tests inject a fake provider, so they must
+                        # not open the user's real screening corpus while the
+                        # engine constructs its optional research interface.
+                        patch("v3.research_tools.from_runtime", return_value=None),
                         patch("v3.costs.load_pricing", return_value=official_catalog())]
         for item in self.patches:
             item.start()
@@ -200,8 +204,20 @@ class CancellationAPITests(unittest.TestCase):
                 result["unexpected"] = repr(error)
         worker = threading.Thread(target=send)
         worker.start()
-        self.assertTrue(provider.started.wait(2), result)
+        self.addCleanup(self.release_and_join, provider, worker)
+        try:
+            self.assertTrue(provider.started.wait(2), result)
+        except BaseException:
+            # Clean up before leaving the caller's fake-provider patch, even
+            # when startup fails. Never release the production lock directly.
+            self.release_and_join(provider, worker)
+            raise
         return worker, result
+
+    def release_and_join(self, provider, worker):
+        provider.release.set()
+        worker.join(5)
+        self.assertFalse(worker.is_alive(), "The fake request must finish before its server and patches are removed")
 
     def stop_and_join(self, identifier, provider, worker):
         try:
@@ -254,6 +270,15 @@ class CancellationAPITests(unittest.TestCase):
         reopened = CaseStore(self.store.root).get_case(case["case_id"])
         self.assertEqual(reopened, loaded)
         self.assertEqual(server.case_cost(loaded)["estimated_cost_usd"], "0.0012")
+
+    def test_failed_start_assertion_joins_request_and_does_not_leak_capacity(self):
+        identifier, provider = uuid.uuid4().hex, BlockingProvider()
+        with patch.object(engine, "LiveProviders", return_value=provider), \
+                patch.object(provider.started, "wait", return_value=False):
+            with self.assertRaises(AssertionError):
+                self.blocked_run("/api/run", {"narrative": "Synthetic cleanup warning.",
+                                 "mode": "live", "progress_id": identifier}, provider)
+        self.assertFalse(server.RUN_LOCK.locked())
 
     def test_stop_http_validation_and_cross_origin_gate(self):
         self.assertEqual(self.request("POST", "/api/progress/invalid!id/stop", {})[0], 404)

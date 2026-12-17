@@ -5,6 +5,7 @@ recomputes from the original model prior and cumulative unique observations;
 it never treats the preceding posterior as a fresh prior.
 """
 
+from .input_limits import MAX_NARRATIVE_CHARACTERS
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -212,7 +213,7 @@ class CaseStore:
             identifier, text = entry["id"], entry["text"]
             if type(identifier) is not str or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}", identifier):
                 raise CaseError("An evidence ID is invalid.")
-            if type(text) is not str or not text.strip() or len(text) > 30000:
+            if type(text) is not str or not text.strip() or len(text) > MAX_NARRATIVE_CHARACTERS:
                 raise CaseError("Evidence text must be nonempty and within capacity.")
             item = {"id": identifier, "text": text, "source": entry.get("source", ""), "uncertainty": entry.get("uncertainty", "")}
             if any(type(item[key]) is not str or len(item[key]) > 3000 for key in ("source", "uncertainty")):
@@ -231,7 +232,7 @@ class CaseStore:
             text_ids[normalized] = identifier
             accepted.append(item)
             cumulative.append(item)
-        if len("\n".join(item["text"] for item in cumulative)) > 30000:
+        if len("\n".join(item["text"] for item in cumulative)) > MAX_NARRATIVE_CHARACTERS:
             raise CaseError("Cumulative evidence exceeds the complete-narrative capacity; nothing was truncated.")
         return submitted, cumulative, accepted, duplicate_count
 

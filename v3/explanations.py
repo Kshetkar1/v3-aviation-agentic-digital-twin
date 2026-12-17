@@ -1,5 +1,6 @@
 """Bounded proposed causal explanations, separate from the numerical model."""
 
+from .input_limits import MAX_NARRATIVE_CHARACTERS
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -38,7 +39,7 @@ def validate_explanation_graph(draft, narrative, source):
     """
     _require(type(draft) is dict and set(draft) == {"nodes", "edges", "roots"},
              "An explanation draft must contain only nodes, edges and roots; numerical model fields are not allowed.")
-    _text(narrative, "Current narrative", 30000)
+    _text(narrative, "Current narrative", MAX_NARRATIVE_CHARACTERS)
     _text(source, "Explanation source", 3000)
     nodes, edges, roots = draft["nodes"], draft["edges"], draft["roots"]
     _require(type(nodes) is list and 1 <= len(nodes) <= MAX_NODES,

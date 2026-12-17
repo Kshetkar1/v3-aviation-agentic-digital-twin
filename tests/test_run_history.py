@@ -10,6 +10,17 @@ import server
 
 
 class RunHistoryTests(unittest.TestCase):
+    def test_completed_execution_retains_failed_pilot_check_without_private_evidence(self):
+        saved = server.save_run({"mode": "live", "status": "completed", "pilot_checks": {
+            "status": "failed", "expected_evidence": {"PRIVATE": "reference"},
+            "actual_evidence": {"PRIVATE": "observation"}}})
+        before = (self.runs / (saved["run_id"] + ".json")).read_bytes()
+        result = server.run_history()
+        self.assertEqual(result["runs"][0]["status"], "completed")
+        self.assertEqual(result["runs"][0]["pilot_check_status"], "failed")
+        self.assertNotIn("PRIVATE", json.dumps(result))
+        self.assertEqual(before, (self.runs / (saved["run_id"] + ".json")).read_bytes())
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)

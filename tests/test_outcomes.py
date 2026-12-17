@@ -92,6 +92,37 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(result["prognosis"]["status"], "unavailable")
         json.dumps(result, allow_nan=False)
 
+    def event_forecast(self):
+        horizon = "Until the aircraft stops in the same landing roll"
+        origin = "After the initial vibration report, before any rightward veer"
+        return {"status": "completed", "mode": "live",
+                "task": {"task_type": "prognosis", "observation_cutoff": origin, "forecast_horizon": horizon},
+                "bayesian": {"status": "computed", "target_marginals": {"veer": {"present": .3, "absent": .7}},
+                             "graph": {"nodes": [{"id": "veer", "kind": "outcome", "posterior": {"present": .3, "absent": .7}}]},
+                             "forecast_contract": {"horizon_text": horizon, "origin": origin,
+                                                   "targets": [{"node_id": "veer", "state": "present", "event": "Rightward veer"}]}}}
+
+    def test_event_defined_horizon_preserves_origin_without_inventing_seconds(self):
+        source = self.event_forecast()
+        result = summarize_outcomes(source)["prognosis"]
+        self.assertEqual(result["status"], "computed")
+        self.assertEqual(result["probabilities"], {"veer:present": .3})
+        self.assertNotIn("seconds", result["horizon"])
+        self.assertEqual(result["horizon"]["origin"], source["task"]["observation_cutoff"])
+        self.assertEqual(result["horizon"]["description"], source["task"]["forecast_horizon"])
+
+    def test_event_forecast_rejects_changed_origin_horizon_or_nonoutcome_node(self):
+        for mutation in ["origin", "horizon", "node_kind", "distribution", "duplicate", "two_horizons"]:
+            source = self.event_forecast()
+            forecast = source["bayesian"]["forecast_contract"]
+            if mutation == "origin": forecast["origin"] = "After the veer"
+            elif mutation == "horizon": forecast["horizon_text"] = "Different horizon"
+            elif mutation == "node_kind": source["bayesian"]["graph"]["nodes"][0]["kind"] = "cause"
+            elif mutation == "distribution": source["bayesian"]["graph"]["nodes"][0]["posterior"]["present"] = .9
+            elif mutation == "duplicate": forecast["targets"] *= 2
+            else: forecast["horizon_seconds"] = 60
+            self.assertEqual(summarize_outcomes(source)["prognosis"]["status"], "unavailable", mutation)
+
 
 if __name__ == "__main__":
     unittest.main()
